@@ -635,3 +635,49 @@ class TestZuplia(TempRoot):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCampanaNavidad(TempRoot):
+    DEC1 = dt.datetime(2026, 12, 1, 11, 0, tzinfo=m.AR_TZ)
+    DEC2 = dt.datetime(2026, 12, 2, 11, 0, tzinfo=m.AR_TZ)
+
+    def gifts(self):
+        her = [offer(i, cat="belleza", audience="mujer", campaign="navidad") for i in range(1, 7)]
+        him = [offer(20 + i, cat="perfumes", audience="hombre", campaign="navidad") for i in range(6)]
+        other = [offer(50 + i, cat="hogar") for i in range(6)]
+        return ready(her + him + other)
+
+    def test_ventana_de_campana(self):
+        c = cfg()
+        self.assertTrue(m.campaign_active(c, dt.date(2026, 12, 1)))
+        self.assertTrue(m.campaign_active(c, dt.date(2026, 12, 31)))
+        self.assertFalse(m.campaign_active(c, dt.date(2026, 11, 30)))
+        self.assertFalse(m.campaign_active(cfg(CAMPAIGN="ninguna"), dt.date(2026, 12, 10)))
+        self.assertTrue(cfg(CAMPAIGN_FROM="2026-12-01").errors)
+
+    def test_alterna_ella_y_el(self):
+        offers = self.gifts()
+        auds = set()
+        for day in (self.DEC1, self.DEC2):
+            self.assertTrue(m.generate_carousel(self.paths, cfg(), offers, day, self.paths.seen, photo_loader=make_photo))
+            st = json.loads(self.paths.carousel_status.read_text(encoding="utf-8"))
+            aud = st["theme"].split(":")[1]
+            auds.add(aud)
+            picked = [o for o in offers if o["id"] in st["offers"]]
+            self.assertTrue(all(o.get("campaign") == "navidad" and o.get("audience") in (aud, "unisex") for o in picked))
+            caption = self.paths.caption.read_text(encoding="utf-8")
+            self.assertIn("#regalosdenavidad", caption)
+        self.assertEqual(auds, {"mujer", "hombre"})
+
+    def test_fuera_de_campana_carrusel_normal(self):
+        self.assertTrue(m.generate_carousel(self.paths, cfg(), self.gifts(), NOW, self.paths.seen, photo_loader=make_photo))
+        self.assertEqual(json.loads(self.paths.carousel_status.read_text(encoding="utf-8"))["theme"], "")
+
+    def test_web_rieles_de_regalos(self):
+        c = cfg()
+        m.write_web(self.paths, self.gifts(), c, self.DEC1, "real")
+        t = self.paths.index_html.read_text(encoding="utf-8")
+        self.assertIn("Regalos de Navidad para ella", t)
+        self.assertIn("Regalos de Navidad para él", t)
+        m.write_web(self.paths, self.gifts(), c, NOW, "real")
+        self.assertNotIn("Regalos de Navidad para ella", self.paths.index_html.read_text(encoding="utf-8"))

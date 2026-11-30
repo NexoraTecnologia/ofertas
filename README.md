@@ -465,3 +465,15 @@ No hay VPS, bases de datos, Telegram, WhatsApp ni servicios pagos.
 - **Tarjetas:** foto contenida (sin recortes) sobre fondo blanco, categoría, precio actual, precio anterior y
   descuento verificados, vendedor cuando se conoce, vendidos según Mercado Libre y aviso de link afiliado.
 - **Transparencia:** no se inventan descuentos, precios históricos, stock, vendedores ni valoraciones.
+
+## 27. Campañas (Navidad)
+
+- En `products.csv`, las columnas opcionales `audience` (`mujer`, `hombre` o `unisex`) y `campaign` (por ejemplo
+  `navidad`) marcan productos de campaña.
+- Mientras la campaña está activa (`CAMPAIGN=navidad`, del `CAMPAIGN_FROM=12-01` al `CAMPAIGN_TO=12-31`, todos los
+  años), el carrusel diario usa solo esos productos y alterna **"Regalos para ella"** y **"Regalos para él"** día por
+  medio, con portada "Especial Navidad", hashtags de regalos y cierre "¡Felices fiestas!". La web suma dos secciones
+  de regalos. Fuera de esas fechas todo vuelve a la normalidad solo.
+- Para desactivarla: variable `CAMPAIGN=ninguna`.
+- Los precios cargados vencen a los 7 días (`MANUAL_MAX_AGE_DAYS`): para sostener la campaña todo el mes hay que
+  refrescar precios una vez por semana.

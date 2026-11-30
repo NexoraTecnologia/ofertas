@@ -193,6 +193,10 @@ class Config:
     carousel_size: int = 5
     carousel_min: int = 3
     carousel_max_per_category: int = 2
+    campaign: str = "navidad"          # etiqueta de campaña en products.csv ('' = sin campaña)
+    campaign_label: str = "Navidad"
+    campaign_from: str = "12-01"       # MM-DD, se repite todos los años
+    campaign_to: str = "12-31"
     repeat_after_days: int = 0      # 0 = nunca repetir
     seen_retention_days: int = 0    # 0 = conservar siempre (con tope de entradas)
     seen_max_entries: int = 5000
@@ -273,6 +277,18 @@ def parse_queries(text: str, errors: list) -> list:
     return out
 
 
+AUDIENCES = {"mujer": "PARA ELLA", "hombre": "PARA ÉL", "unisex": "PARA REGALAR"}
+
+
+def campaign_active(cfg, day: dt.date) -> bool:
+    """True si el día está dentro de la ventana MM-DD de la campaña (se repite cada año)."""
+    if not cfg.campaign:
+        return False
+    md = f"{day.month:02d}-{day.day:02d}"
+    a, b = cfg.campaign_from, cfg.campaign_to
+    return a <= md <= b if a <= b else (md >= a or md <= b)
+
+
 def _valid_cat_keys() -> set:
     return set(CATEGORIES) | set(CATEGORY_ALIASES)
 
@@ -295,7 +311,7 @@ def load_config(env=None) -> Config:
     c.category_priority.update(_canon_keys(parse_kv(env.get("CATEGORY_PRIORITIES", ""), "CATEGORY_PRIORITIES", errors,
                                                     _valid_cat_keys()), errors))
     # Tope de participación por categoría o grupo (p. ej. todo lo tecnológico como máximo 20%).
-    c.category_max_share = _canon_keys(parse_kv(env.get("CATEGORY_MAX_SHARE") or "tecno=0.2", "CATEGORY_MAX_SHARE",
+    c.category_max_share = _canon_keys(parse_kv(env.get("CATEGORY_MAX_SHARE") or "tecno=0.2,belleza=0.3,perfumes=0.25", "CATEGORY_MAX_SHARE",
                                                 errors, _valid_cat_keys() | CATEGORY_GROUPS), errors)
     c.weights.update(parse_kv(env.get("SCORE_WEIGHTS", ""), "SCORE_WEIGHTS", errors, DEFAULT_WEIGHTS))
     c.exclude_keywords = [w.strip().lower() for w in (env.get("EXCLUDE_KEYWORDS") or DEFAULT_EXCLUDE).split(",") if w.strip()]
@@ -308,6 +324,14 @@ def load_config(env=None) -> Config:
     c.carousel_size = _num(env, "CAROUSEL_SIZE", 5, errors, int, 1, 10)
     c.carousel_min = _num(env, "CAROUSEL_MIN", 3, errors, int, 1, 10)
     c.carousel_max_per_category = _num(env, "CAROUSEL_MAX_PER_CATEGORY", 2, errors, int, 1, 10)
+    camp = (env.get("CAMPAIGN") if env.get("CAMPAIGN") is not None else "navidad").strip().lower()
+    c.campaign = "" if camp in ("", "ninguna", "no", "off") else normalize_key(camp)
+    c.campaign_label = (env.get("CAMPAIGN_LABEL") or c.campaign.capitalize() or "Campaña").strip()
+    c.campaign_from = (env.get("CAMPAIGN_FROM") or "12-01").strip()
+    c.campaign_to = (env.get("CAMPAIGN_TO") or "12-31").strip()
+    for k, v in (("CAMPAIGN_FROM", c.campaign_from), ("CAMPAIGN_TO", c.campaign_to)):
+        if not re.fullmatch(r"(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", v):
+            errors.append(f"{k}: '{v}' debe tener formato MM-DD")
     if c.carousel_min > c.carousel_size:
         errors.append("CAROUSEL_MIN no puede ser mayor que CAROUSEL_SIZE")
     c.repeat_after_days = _num(env, "REPEAT_AFTER_DAYS", 0, errors, int, 0, 3650)
@@ -779,7 +803,7 @@ def write_affiliate_queue(path: Path, offers: list) -> int:
 # Fuente 1: curaduría manual (products.csv)
 # ----------------------------------------------------------------------------
 
-PRODUCT_FIELDS = ["id", "title", "price", "original_price", "category", "permalink", "image", "stock", "added", "extreme_ok", "seller", "sold"]
+PRODUCT_FIELDS = ["id", "title", "price", "original_price", "category", "permalink", "image", "stock", "added", "extreme_ok", "seller", "sold", "audience", "campaign"]
 
 
 def manual_offers(paths: Paths, cfg: Config, today: dt.date, client=None) -> list:
@@ -822,6 +846,8 @@ def manual_offers(paths: Paths, cfg: Config, today: dt.date, client=None) -> lis
             "seller": (r.get("seller") or "").strip()[:80],
             "sold": int(r["sold"]) if (r.get("sold") or "").strip().isdigit() else None,
             "added": added.isoformat(),
+            "audience": (r.get("audience") or "").strip().lower() if (r.get("audience") or "").strip().lower() in AUDIENCES else "",
+            "campaign": normalize_key(r.get("campaign") or ""),
         }
         if client is not None and (o["price"] is None or not o["title"]):
             try:
@@ -1243,11 +1269,12 @@ def offers_payload(offers: list, cfg: Config, now: dt.datetime, mode: str) -> di
             "permalink": o["permalink"], "affiliate_url": o.get("affiliate_url", ""),
             "is_affiliate": bool(o.get("is_affiliate")), "score": o["score"],
             "store": "Mercado Libre", "seller": o.get("seller") or "", "sold": o.get("sold"),
-            "added": o.get("added") or "", "last_updated": now.isoformat(timespec="seconds"),
+            "added": o.get("added") or "", "audience": o.get("audience") or "", "campaign": o.get("campaign") or "",
+            "last_updated": now.isoformat(timespec="seconds"),
             "source": o.get("source", ""),
         })
     stable = [{k: v for k, v in it.items() if k != "last_updated"} for it in items]
-    content_hash = hashlib.sha256(json.dumps([mode, cfg.site_title, cfg.site_tagline, WEB_VERSION, stable],
+    content_hash = hashlib.sha256(json.dumps([mode, cfg.site_title, cfg.site_tagline, WEB_VERSION, campaign_active(cfg, now.date()), stable],
                                              sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
     return {
         "site_title": cfg.site_title, "mode": mode, "generated_at": now.isoformat(timespec="seconds"),
@@ -1256,7 +1283,7 @@ def offers_payload(offers: list, cfg: Config, now: dt.datetime, mode: str) -> di
     }
 
 
-WEB_VERSION = "zuplia-6"  # cambiarlo fuerza a regenerar la web aunque las ofertas no cambien
+WEB_VERSION = "zuplia-7"  # cambiarlo fuerza a regenerar la web aunque las ofertas no cambien
 
 CSS = """
 :root{--bg:#09090D;--surface:#17151F;--surface-2:#201D2B;--ink:#FFFFFF;--muted:#96939F;--line:#2A2638;
@@ -1457,7 +1484,7 @@ def render_card(o: dict, size: str = "") -> str:
             f'Ver oferta <span aria-hidden="true">↗</span></a></div></article>')
 
 
-def plan_sections(offers: list) -> dict:
+def plan_sections(offers: list, campaign: str = "") -> dict:
     """Arma las secciones de la portada evitando repetir productos de más."""
     limit = 1 if len(offers) >= 30 else 2  # cuántas veces puede aparecer un producto en destacados/rieles
     uses = {}
@@ -1483,13 +1510,17 @@ def plan_sections(offers: list) -> dict:
             break
     for o in featured:
         uses[o["id"]] = limit  # no se repiten en los rieles
+    camp = [o for o in sorted(offers, key=lambda o: -o["score"]) if campaign and o.get("campaign") == campaign]
+    gift_her = take([o for o in camp if o.get("audience") in ("mujer", "unisex")], 10)
+    gift_him = take([o for o in camp if o.get("audience") in ("hombre", "unisex")], 10)
     best = take(by_score, 8)
     with_sold = [o for o in offers if o.get("sold")]
     popular = take(sorted(with_sold, key=lambda o: (-o["sold"], -o["score"])), 8) if len(with_sold) >= 3 else []
     deals = take(sorted(offers, key=lambda o: (-o["discount"], -o["score"])), 8)
     dates = {o.get("added") for o in offers if o.get("added")}
     latest = take(sorted(offers, key=lambda o: (o.get("added") or "", o["score"]), reverse=True), 8) if len(dates) > 1 else []
-    return {"featured": featured, "best": best, "popular": popular, "deals": deals, "latest": latest}
+    return {"featured": featured, "best": best, "popular": popular, "deals": deals, "latest": latest,
+            "gift_her": gift_her, "gift_him": gift_him}
 
 
 def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
@@ -1515,7 +1546,8 @@ def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
         items = [o for o in offers if o["category"] == k]
         if items:
             cats_present.append((c, items))
-    secs = plan_sections(offers) if offers else {}
+    in_campaign = campaign_active(cfg, now.date())
+    secs = plan_sections(offers, cfg.campaign if in_campaign else "") if offers else {}
 
     def rail(key, heading, sub):
         lst = secs.get(key) or []
@@ -1632,6 +1664,8 @@ def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
 {hero}
 <div class="wrap">{demo_box}<p class="notice"><strong>Transparencia:</strong> {e(disclosure)}</p></div>
 {featured}
+{rail("gift_her", f"Regalos de {cfg.campaign_label} para ella", "Belleza, perfumes y cuidado personal con descuento verificado.")}
+{rail("gift_him", f"Regalos de {cfg.campaign_label} para él", "Perfumes, afeitadoras y cuidado personal con descuento verificado.")}
 {rail("best", "Mejores oportunidades", "Ordenadas por nuestro puntaje: descuento, categoría, precio y calidad de la publicación.")}
 {rail("popular", "Populares", "Las más vendidas según los datos que muestra Mercado Libre.")}
 {rail("deals", "Mayores descuentos verificados", "Precio anterior comprobado contra el precio actual.")}
@@ -1822,15 +1856,35 @@ def _demo_mark(d):
     d.text((x0 + 30, y0 + 9), label, font=f, fill=WHITE)
 
 
-def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False):
+def _sparkles(d):
+    """Destellos sutiles (estrellas de 4 puntas) para piezas de campaña."""
+    pts = [(110, 300, 18, ACCENT), (980, 440, 14, WHITE), (60, 1010, 12, WHITE), (1020, 1180, 18, ACCENT),
+           (70, 760, 10, VIOLET), (1010, 860, 12, VIOLET), (990, 1720, 12, WHITE), (90, 1700, 14, ACCENT)]
+    for x, y, r, col in pts:
+        d.polygon([(x, y - r * 2.2), (x + r * .45, y - r * .45), (x + r * 2.2, y), (x + r * .45, y + r * .45),
+                   (x, y + r * 2.2), (x - r * .45, y + r * .45), (x - r * 2.2, y), (x - r * .45, y - r * .45)], fill=col)
+
+
+def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False, theme=None):
     from PIL import Image, ImageDraw
 
     img = _background()
     d = ImageDraw.Draw(img)
     _brand_row(img, d, 160, cfg.site_title)
-    _center(d, 470, f"TOP {n}", get_font(250, True), ACCENT)
-    _center(d, 760, "OFERTAS", get_font(150, True), WHITE)
-    _center(d, 930, "DE HOY", get_font(150, True), WHITE)
+    if theme:
+        _sparkles(d)
+        kicker = f"ESPECIAL {theme['label'].upper()}"
+        fk = get_font(46, True)
+        kw = d.textlength(kicker, font=fk)
+        d.rounded_rectangle(((SLIDE_W - kw) / 2 - 36, 330, (SLIDE_W + kw) / 2 + 36, 406), 38, fill=VIOLET)
+        _center(d, 340, kicker, fk, WHITE)
+        _center(d, 470, f"TOP {n}", get_font(250, True), ACCENT)
+        _center(d, 760, "REGALOS", get_font(150, True), WHITE)
+        _center(d, 930, theme["for"], get_font(140, True), ACCENT)
+    else:
+        _center(d, 470, f"TOP {n}", get_font(250, True), ACCENT)
+        _center(d, 760, "OFERTAS", get_font(150, True), WHITE)
+        _center(d, 930, "DE HOY", get_font(150, True), WHITE)
     _center(d, 1130, fecha_larga(now).capitalize(), get_font(54), MUTED)
     size, gap = 150, 24
     k = len(thumbs)
@@ -1850,13 +1904,13 @@ def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False
     return img
 
 
-def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False):
+def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False, theme=None):
     from PIL import Image, ImageDraw
 
     img = _background()
     d = ImageDraw.Draw(img)
     fchip = get_font(40, True)
-    label = f"{idx}/{total}"
+    label = f"{idx}/{total}" + (f" · {theme['for']}" if theme else "")
     w = d.textlength(label, font=fchip)
     d.rounded_rectangle((80, 110, 80 + w + 56, 180), 35, fill=ACCENT)
     d.text((108, 118), label, font=fchip, fill=ON_ACCENT)
@@ -1906,14 +1960,19 @@ def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False
     return img
 
 
-def render_final(cfg: Config, any_affiliate: bool, demo=False):
+def render_final(cfg: Config, any_affiliate: bool, demo=False, theme=None):
     from PIL import ImageDraw
 
     img = _background()
     d = ImageDraw.Draw(img)
     _logo(img, d, (SLIDE_W - 300) / 2, 230, 300)
-    _center(d, 600, "¿Te sirvieron?", get_font(110, True), WHITE)
-    _center(d, 760, f"Todas las ofertas están en {cfg.site_title}:", get_font(60), MUTED)
+    if theme:
+        _sparkles(d)
+        _center(d, 600, "¡Felices fiestas!", get_font(110, True), WHITE)
+        _center(d, 760, f"Más regalos con descuento en {cfg.site_title}:", get_font(54), MUTED)
+    else:
+        _center(d, 600, "¿Te sirvieron?", get_font(110, True), WHITE)
+        _center(d, 760, f"Todas las ofertas están en {cfg.site_title}:", get_font(60), MUTED)
     _center(d, 840, "el link de mi bio", get_font(60), MUTED)
     fc = get_font(66, True)
     cta = "VER TODAS EN MI BIO"
@@ -1931,11 +1990,14 @@ def render_final(cfg: Config, any_affiliate: bool, demo=False):
     return img
 
 
-def build_caption(picked: list, cfg: Config, now: dt.datetime, demo=False) -> str:
+def build_caption(picked: list, cfg: Config, now: dt.datetime, demo=False, theme=None) -> str:
     lines = []
     if demo:
         lines.append("[DEMO — contenido ficticio de prueba]")
-    lines.append(f"Top {len(picked)} ofertas de hoy en Mercado Libre ({now.day}/{now.month}) 🛍️")
+    if theme:
+        lines.append(f"Top {len(picked)} regalos de {theme['label']} {theme['for'].lower()} con descuento verificado 🎁")
+    else:
+        lines.append(f"Top {len(picked)} ofertas de hoy en Mercado Libre ({now.day}/{now.month}) 🛍️")
     lines.append("")
     for i, o in enumerate(picked, 1):
         t = o["title"].replace("[DEMO] ", "")
@@ -1948,6 +2010,9 @@ def build_caption(picked: list, cfg: Config, now: dt.datetime, demo=False) -> st
         lines.append("Contiene enlaces de afiliado: si comprás desde ahí puedo recibir una comisión, sin costo extra para vos.")
     lines.append("")
     tags = ["#ofertas", "#descuentos", "#mercadolibre", "#argentina"]
+    if theme:
+        extra = {"mujer": "#regalosparaella", "hombre": "#regalosparael"}.get(theme["audience"], "#regalos")
+        tags = ["#regalosde" + normalize_key(theme["label"]).replace("-", ""), extra, "#ofertas", "#descuentos", "#argentina"]
     for o in picked:
         t = CAT_META.get(o["category"], {}).get("hashtag")
         if t and t not in tags and len(tags) < 6:
@@ -2028,6 +2093,20 @@ def _clear_carousel_output(paths: Paths):
         paths.caption.unlink()
 
 
+def pick_theme(candidates: list, cfg: Config, now: dt.datetime) -> dict | None:
+    """En campaña, alterna 'para ella' / 'para él' según el día. None si no hay campaña o faltan productos."""
+    if not campaign_active(cfg, now.date()):
+        return None
+    camp = [o for o in candidates if o.get("campaign") == cfg.campaign]
+    order = ["mujer", "hombre"] if now.date().toordinal() % 2 == 0 else ["hombre", "mujer"]
+    for aud in order + ["unisex"]:
+        pool = camp if aud == "unisex" else [o for o in camp if o.get("audience") in (aud, "unisex")]
+        if len(pool) >= cfg.carousel_min:
+            return {"audience": aud, "label": cfg.campaign_label, "for": AUDIENCES[aud]}
+    log.info("Campaña %s activa pero sin suficientes productos nuevos: carrusel normal.", cfg.campaign)
+    return None
+
+
 def generate_carousel(paths: Paths, cfg: Config, offers: list, now: dt.datetime, seen_path: Path,
                       demo=False, photo_loader=None) -> bool:
     """Genera el carrusel. Devuelve True si se generó. seen.json solo se actualiza al final, si todo salió bien."""
@@ -2037,12 +2116,21 @@ def generate_carousel(paths: Paths, cfg: Config, offers: list, now: dt.datetime,
     seen = load_seen(seen_path)
     candidates = [o for o in offers if o.get("image") and is_new(o, seen, cfg, now.date())]
     candidates.sort(key=lambda o: (not o.get("is_affiliate"), -o["score"]))
+    theme = pick_theme(candidates, cfg, now)
+    max_cat = cfg.carousel_max_per_category
+    if theme:
+        aud = theme["audience"]
+        candidates = [o for o in candidates if o.get("campaign") == cfg.campaign
+                      and (aud == "unisex" or o.get("audience") in (aud, "unisex"))]
+        candidates.sort(key=lambda o: (o.get("audience") != aud, not o.get("is_affiliate"), -o["score"]))
+        max_cat = max(max_cat, 3)
+        log.info("Carrusel temático: %s %s", cfg.campaign_label, AUDIENCES[aud].lower())
     # Variedad: como máximo N productos por categoría (y 1 del grupo tecnológico) en cada carrusel.
     per_cat, tech, varied = {}, 0, []
     for o in candidates:
         c = o.get("category")
         is_tech = CAT_META.get(c, {}).get("group") == "tecno"
-        if per_cat.get(c, 0) >= cfg.carousel_max_per_category or (is_tech and tech >= 1):
+        if per_cat.get(c, 0) >= max_cat or (is_tech and tech >= 1 and not theme):
             continue
         per_cat[c] = per_cat.get(c, 0) + 1
         tech += is_tech
@@ -2057,7 +2145,8 @@ def generate_carousel(paths: Paths, cfg: Config, offers: list, now: dt.datetime,
             picked.append(o)
         except Exception as e:  # noqa: BLE001
             log.warning("Sin foto utilizable para %s (%s), se omite del carrusel", o["id"], e)
-    status = {"generated": False, "date": now.date().isoformat(), "offers": [o["id"] for o in picked]}
+    status = {"generated": False, "date": now.date().isoformat(), "offers": [o["id"] for o in picked],
+              "theme": (cfg.campaign + ":" + theme["audience"]) if theme else ""}
     paths.carousel.mkdir(parents=True, exist_ok=True)
     if len(picked) < cfg.carousel_min:
         status["reason"] = (f"Solo hay {len(picked)} ofertas nuevas con foto utilizable (mínimo {cfg.carousel_min}). "
@@ -2070,10 +2159,10 @@ def generate_carousel(paths: Paths, cfg: Config, offers: list, now: dt.datetime,
     tmp = Path(tempfile.mkdtemp(dir=paths.carousel, prefix=".tmp_"))
     try:
         total = len(picked)
-        slides = [("01_portada.png", render_cover(total, now, cfg, photos, demo))]
+        slides = [("01_portada.png", render_cover(total, now, cfg, photos, demo, theme))]
         for i, (o, ph) in enumerate(zip(picked, photos), 1):
-            slides.append((f"{i + 1:02d}_oferta.png", render_product(o, ph, i, total, cfg, demo)))
-        slides.append((f"{total + 2:02d}_final.png", render_final(cfg, any(o.get("is_affiliate") for o in picked), demo)))
+            slides.append((f"{i + 1:02d}_oferta.png", render_product(o, ph, i, total, cfg, demo, theme)))
+        slides.append((f"{total + 2:02d}_final.png", render_final(cfg, any(o.get("is_affiliate") for o in picked), demo, theme)))
         for name, im in slides:
             im.save(tmp / name, optimize=True)
         files = sorted(tmp.glob("*.png"))
@@ -2083,7 +2172,7 @@ def generate_carousel(paths: Paths, cfg: Config, offers: list, now: dt.datetime,
             with Image.open(f) as im:
                 if im.size != (SLIDE_W, SLIDE_H):
                     raise RuntimeError(f"{f.name} mide {im.size}, se esperaba {(SLIDE_W, SLIDE_H)}")
-        (tmp / "caption.txt").write_text(build_caption(picked, cfg, now, demo), encoding="utf-8")
+        (tmp / "caption.txt").write_text(build_caption(picked, cfg, now, demo, theme), encoding="utf-8")
         # Todo verificado: publicar archivos y recién después actualizar seen.json
         _clear_carousel_output(paths)
         paths.carousel_images.mkdir(parents=True, exist_ok=True)
@@ -2206,7 +2295,7 @@ def run_real(paths: Paths, cfg: Config, carousel=False, now: dt.datetime | None 
     pending = write_affiliate_queue(paths.affiliate_queue, web)
     log.info("affiliate_queue.csv: %d ofertas esperan link afiliado", pending)
     if carousel:
-        generate_carousel(paths, cfg, web, now, paths.seen)
+        generate_carousel(paths, cfg, offers, now, paths.seen)
     return 0
 
 
