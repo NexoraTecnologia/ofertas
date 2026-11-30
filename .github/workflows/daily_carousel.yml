@@ -1,9 +1,10 @@
-name: Carrusel diario (TikTok)
+name: Carrusel diario (TikTok + Instagram)
 
 on:
   schedule:
-    # 11:00 en Argentina (UTC-3, sin horario de verano) = 14:00 UTC
-    - cron: "0 14 * * *"
+    # 12:00 en Argentina (UTC-3, sin horario de verano) = 15:00 UTC. GitHub suele demorar 5-30 min,
+    # así que Instagram se publica cerca del mediodía.
+    - cron: "0 15 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,6 +23,8 @@ jobs:
       contents: write
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
+      generated: ${{ steps.estado.outputs.generated }}
+      day: ${{ steps.ig.outputs.day }}
     env:
       SITE_TITLE: ${{ vars.SITE_TITLE }}
       SITE_URL: ${{ vars.SITE_URL }}
@@ -94,6 +97,14 @@ jobs:
               f.write(f"generated={'true' if s['generated'] else 'false'}\n")
           EOF
 
+      - name: Preparar imágenes para Instagram (docs/ig/<fecha>)
+        id: ig
+        if: steps.estado.outputs.generated == 'true'
+        run: |
+          DAY=$(TZ=America/Argentina/Buenos_Aires date '+%Y-%m-%d')
+          python instagram.py stage --date "$DAY"
+          echo "day=$DAY" >> "$GITHUB_OUTPUT"
+
       - name: Subir carrusel como Artifact
         if: steps.estado.outputs.generated == 'true'
         uses: actions/upload-artifact@v7
@@ -152,3 +163,31 @@ jobs:
           path: docs
       - id: deploy
         uses: actions/deploy-pages@v5
+
+      - name: Publicar en Instagram
+        if: needs.carrusel.outputs.generated == 'true' && needs.carrusel.outputs.day != ''
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ vars.IG_USER_ID }}
+          IG_AUTOPUBLISH: ${{ vars.IG_AUTOPUBLISH }}
+          IG_API_VERSION: ${{ vars.IG_API_VERSION }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: python3 instagram.py publish --date "${{ needs.carrusel.outputs.day }}"
+
+      - name: Renovar token de Instagram (vence a los 60 días)
+        if: always() && vars.IG_AUTOPUBLISH == 'true'
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_API_VERSION: ${{ vars.IG_API_VERSION }}
+          IG_TOKEN_FILE: ${{ runner.temp }}/ig_token.txt
+          GH_TOKEN: ${{ secrets.ML_SECRETS_PAT }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Falta el secret ML_SECRETS_PAT: el token de Instagram no se renueva solo (vence a los 60 días)."
+            exit 0
+          fi
+          python3 instagram.py refresh
+          if [ -s "$IG_TOKEN_FILE" ]; then
+            gh secret set IG_ACCESS_TOKEN --repo "$GITHUB_REPOSITORY" < "$IG_TOKEN_FILE"
+          fi
+          rm -f "$IG_TOKEN_FILE"

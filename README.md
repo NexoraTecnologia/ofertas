@@ -485,3 +485,28 @@ No hay VPS, bases de datos, Telegram, WhatsApp ni servicios pagos.
 - Para desactivarla: variable `CAMPAIGN=ninguna`.
 - Los precios cargados vencen a los 7 días (`MANUAL_MAX_AGE_DAYS`): para sostener la campaña todo el mes hay que
   refrescar precios una vez por semana.
+
+## 28. Publicación automática en Instagram
+
+Todos los días, cerca del mediodía, el workflow **Carrusel diario** publica el carrusel de Instagram (1080×1350)
+con su texto, usando la API oficial y gratuita de Meta (`instagram.py`). TikTok sigue siendo manual.
+
+Cómo funciona: las imágenes se convierten a JPG y se publican en la web (`docs/ig/<fecha>/`, se guardan los
+últimos 3 días), porque Instagram las descarga desde una dirección pública. Después se crea el carrusel y se
+publica. Si ese texto ya está publicado, no se repite. El token se renueva solo todos los días.
+
+Configuración (una sola vez):
+
+1. La cuenta de Instagram tiene que ser **profesional** (Creador o Empresa).
+2. En [developers.facebook.com](https://developers.facebook.com) creá una app, agregá el producto **Instagram →
+   API con inicio de sesión de Instagram**, conectá tu cuenta y generá el **token de acceso**.
+3. En GitHub, **Settings → Secrets and variables → Actions**:
+   - Secret `IG_ACCESS_TOKEN`: el token (nunca lo pegues en el código ni en un chat).
+   - Secret `ML_SECRETS_PAT`: token personal de GitHub con permiso *Secrets: read and write* sobre este
+     repositorio (sirve para renovar el token de Instagram).
+   - Variable `IG_AUTOPUBLISH` = `true`. Sin esta variable el workflow solo hace un **ensayo**: muestra en el log
+     qué publicaría, sin publicar nada.
+   - Opcionales: `IG_USER_ID` (si no está, se obtiene del token) e `IG_API_VERSION` (por ejemplo `v24.0`).
+4. Para probar: **Actions → Carrusel diario → Run workflow**.
+
+Para pausarlo: borrá la variable `IG_AUTOPUBLISH` o ponela en `false`.
