@@ -1,0 +1,10 @@
+# Secretos locales: NUNCA subir
+.env
+.secrets/
+# Salidas locales
+seen_demo.json
+carousel/
+__pycache__/
+*.pyc
+.claude/settings.local.json
+.claude/

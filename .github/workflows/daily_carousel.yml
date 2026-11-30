@@ -1,0 +1,149 @@
+name: Carrusel diario (TikTok)
+
+on:
+  schedule:
+    # 11:00 en Argentina (UTC-3, sin horario de verano) = 14:00 UTC
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Mismo grupo que la actualización web: nunca tocan seen.json al mismo tiempo.
+concurrency:
+  group: ofertas-estado
+  cancel-in-progress: false
+
+jobs:
+  carrusel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+    env:
+      SITE_TITLE: ${{ vars.SITE_TITLE }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      MIN_DISCOUNT: ${{ vars.MIN_DISCOUNT }}
+      MAX_DISCOUNT: ${{ vars.MAX_DISCOUNT }}
+      QUERIES: ${{ vars.QUERIES }}
+      CATEGORY_PRIORITIES: ${{ vars.CATEGORY_PRIORITIES }}
+      CATEGORY_MAX_SHARE: ${{ vars.CATEGORY_MAX_SHARE }}
+      AFFILIATE_ALLOWED_DOMAINS: ${{ vars.AFFILIATE_ALLOWED_DOMAINS }}
+      AFFILIATE_PARAMS: ${{ vars.AFFILIATE_PARAMS }}
+      MANUAL_MAX_AGE_DAYS: ${{ vars.MANUAL_MAX_AGE_DAYS }}
+      REPEAT_AFTER_DAYS: ${{ vars.REPEAT_AFTER_DAYS }}
+      ML_API_ENABLED: ${{ vars.ML_API_ENABLED }}
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Ejecutar tests
+        run: python -m unittest discover -s tests
+
+      - name: Generar carrusel (y actualizar la web)
+        env:
+          ML_CLIENT_ID: ${{ secrets.ML_CLIENT_ID }}
+          ML_CLIENT_SECRET: ${{ secrets.ML_CLIENT_SECRET }}
+          ML_REFRESH_TOKEN: ${{ secrets.ML_REFRESH_TOKEN }}
+          ML_REFRESH_TOKEN_FILE: ${{ runner.temp }}/ml_refresh_token.txt
+        run: python main.py --carousel
+
+      - name: Guardar refresh token rotado (solo si la API está activa)
+        if: always() && vars.ML_API_ENABLED == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ML_SECRETS_PAT }}
+          TOKEN_FILE: ${{ runner.temp }}/ml_refresh_token.txt
+        run: |
+          if [ -s "$TOKEN_FILE" ]; then
+            if [ -z "$GH_TOKEN" ]; then
+              echo "::error::Falta el secret ML_SECRETS_PAT: el próximo run no podrá autenticarse."
+              rm -f "$TOKEN_FILE"; exit 1
+            fi
+            gh secret set ML_REFRESH_TOKEN --repo "$GITHUB_REPOSITORY" < "$TOKEN_FILE"
+            echo "Refresh token actualizado en los secrets del repositorio."
+          fi
+          rm -f "$TOKEN_FILE"
+
+      - name: Validar archivos generados
+        run: python main.py --validate
+
+      - name: Resultado del carrusel
+        id: estado
+        run: |
+          python - <<'EOF'
+          import json, os
+          s = json.load(open("carousel/status.json", encoding="utf-8"))
+          print("Carrusel generado:", s["generated"], "-", s.get("reason", f"{s.get('images')} imágenes"))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"generated={'true' if s['generated'] else 'false'}\n")
+          EOF
+
+      - name: Subir carrusel como Artifact
+        if: steps.estado.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: carrusel-${{ github.run_number }}
+          path: |
+            carousel/images/*.png
+            carousel/caption.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Commit automático (solo si hay cambios)
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs seen.json affiliate_queue.csv affiliate_links.json
+          if git diff --cached --quiet; then
+            echo "Sin cambios: no se hace commit."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "Carrusel diario $(TZ=America/Argentina/Buenos_Aires date '+%Y-%m-%d') (ART)"
+          for i in 1 2 3; do
+            if git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep $((i * 10))
+          done
+          echo "::error::No se pudo hacer push después de 3 intentos."
+          exit 1
+
+  publicar:
+    needs: carrusel
+    if: needs.carrusel.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Descargar la última versión
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4

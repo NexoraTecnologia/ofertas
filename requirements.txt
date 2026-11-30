@@ -1,0 +1,4 @@
+# Dependencias (todas gratuitas). Instalar con: pip install -r requirements.txt
+Pillow>=10.1
+# Zona horaria America/Argentina/Buenos_Aires en Windows (Linux ya la trae)
+tzdata>=2024.1
