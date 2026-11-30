@@ -358,6 +358,8 @@ DEMO_ID_RE = re.compile(r"^DEMO\d{3,}$")
 PERMALINK_DOMAINS = ["mercadolibre.com.ar"]
 IMAGE_DOMAINS = ["mlstatic.com", "mercadolibre.com.ar", "mercadolibre.com"]
 DEMO_DOMAINS = ["example.com"]
+# Fotos guardadas en el repo: docs/img/<archivo>. En products.csv se escribe "img/<archivo>".
+LOCAL_IMG_RE = re.compile(r"^img/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$")
 
 
 def atomic_write(path: Path, data, binary=False) -> None:
@@ -505,8 +507,9 @@ def validate_offer(o: dict, cfg: Config, demo=False) -> str | None:
     if not host_allowed(o.get("permalink") or "", domains):
         return "URL de producto inválida"
     img = o.get("image") or ""
-    if img and not (host_allowed(img, IMAGE_DOMAINS) or (demo and img.startswith("demo_img/"))):
-        return "URL de imagen inválida"
+    if img and not (host_allowed(img, IMAGE_DOMAINS) or LOCAL_IMG_RE.match(img)
+                    or (demo and img.startswith("demo_img/"))):
+        return "URL de imagen inválida (usá una URL de mlstatic.com o un archivo img/ID.jpg)"
     o["discount"] = disc
     return None
 
@@ -1604,7 +1607,7 @@ def load_photo(o: dict, paths: Paths, timeout=15.0):
     from PIL import Image
 
     src = o.get("image") or ""
-    if src.startswith("demo_img/"):
+    if src.startswith("demo_img/") or LOCAL_IMG_RE.match(src):
         p = paths.docs / src
         return Image.open(p).convert("RGB")
     if not host_allowed(src, IMAGE_DOMAINS):

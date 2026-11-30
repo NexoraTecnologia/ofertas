@@ -1,26 +1,26 @@
 {
   "site_title": "Ofertas del Día",
   "mode": "real",
-  "generated_at": "2026-11-30T06:51:49-03:00",
+  "generated_at": "2026-11-30T06:53:32-03:00",
   "timezone": "America/Argentina/Buenos_Aires",
   "total": 1,
-  "monetized": 0,
-  "content_hash": "4d487630adafde4f",
+  "monetized": 1,
+  "content_hash": "e6c7991df62be97e",
   "offers": [
     {
       "id": "MLA1670650731",
       "title": "Cafetera Expresso Espumador Automática Fika Vaporizador 1,5 Litros 1100w 20 Bares Acero Inoxidable Y Negro",
-      "image": "",
+      "image": "img/MLA1670650731.webp",
       "price": 109999.0,
       "original_price": 199999.0,
       "discount": 45.0,
       "category": "hogar",
       "category_label": "Hogar",
       "permalink": "https://www.mercadolibre.com.ar/cafetera-expresso-espumador-automatica-fika-vaporizador-15-litros-1100w-20-bares-acero-inoxidable-y-negro/p/MLA54570874",
-      "affiliate_url": "",
-      "is_affiliate": false,
-      "score": 51.03,
-      "last_updated": "2026-11-30T06:51:49-03:00",
+      "affiliate_url": "https://meli.la/2JrpaC7",
+      "is_affiliate": true,
+      "score": 66.03,
+      "last_updated": "2026-11-30T06:53:32-03:00",
       "source": "manual"
     }
   ]

@@ -95,6 +95,12 @@ class TestDescuentos(unittest.TestCase):
         self.assertIn("condición", m.validate_offer(offer(condition="used"), c))
         self.assertIn("excluida", m.validate_offer(offer(title="Zapatillas usado talle 40"), c))
 
+    def test_imagen_local(self):
+        c = cfg()
+        self.assertIsNone(m.validate_offer(offer(image="img/MLA1000001.webp"), c))
+        self.assertIn("imagen", m.validate_offer(offer(image="img/../secreto.png"), c))
+        self.assertIn("imagen", m.validate_offer(offer(image="/etc/passwd"), c))
+
     def test_parse_price(self):
         self.assertEqual(m.parse_price("12.999"), 12999)
         self.assertEqual(m.parse_price("$ 12.999,50"), 12999.5)
