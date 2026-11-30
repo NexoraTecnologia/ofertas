@@ -242,7 +242,7 @@ class TestWeb(TempRoot):
         self.assertIn("ningún enlace de esta página es de afiliado", self.paths.index_html.read_text(encoding="utf-8"))
 
     def test_maximo_40(self):
-        c = cfg()
+        c = cfg(MAX_WEB_OFFERS="40")
         res = m.select_with_caps(ready([offer(i) for i in range(60)], c), c.max_web_offers, c)
         self.assertEqual(len(res), 40)
 
@@ -380,8 +380,8 @@ class TestDemoSinInternet(TempRoot):
         self.assertEqual(rc, 0)
         data = json.loads(self.paths.offers_json.read_text(encoding="utf-8"))
         self.assertEqual(data["mode"], "demo")
-        self.assertEqual(data["total"], 40)
-        self.assertEqual(len({o["id"] for o in data["offers"]}), 40)
+        self.assertEqual(data["total"], 49)
+        self.assertEqual(len({o["id"] for o in data["offers"]}), 49)
         self.assertEqual(len(list(self.paths.carousel_images.glob("*.png"))), 7)
         self.assertTrue(self.paths.caption.exists())
         self.assertTrue(self.paths.seen_demo.exists())
@@ -681,3 +681,19 @@ class TestCampanaNavidad(TempRoot):
         self.assertIn("Regalos de Navidad para él", t)
         m.write_web(self.paths, self.gifts(), c, NOW, "real")
         self.assertNotIn("Regalos de Navidad para ella", self.paths.index_html.read_text(encoding="utf-8"))
+
+
+class TestDestacados(TempRoot):
+    def test_tags_y_secciones(self):
+        self.paths.products_csv.write_text(
+            "id;title;price;original_price;category;permalink;image;stock;added;tags\n"
+            + "".join(f"MLA{5000000 + i};Producto destacado numero {i};{9000 + i * 1000};{20000 + i * 2000};hogar;"
+                      f"https://articulo.mercadolibre.com.ar/MLA-{5000000 + i}-x;https://http2.mlstatic.com/{i}.jpg;;"
+                      f"2026-11-30;{'regalo|util' if i % 2 else 'pcgamer|regalo'}\n" for i in range(12)),
+            encoding="utf-8")
+        self.assertEqual(m.run_real(self.paths, cfg(), now=NOW), 0)
+        t = self.paths.index_html.read_text(encoding="utf-8")
+        for s in ("PC Gamer en oferta", "Útiles y a buen precio", "Regalos hasta $20.000", "hl-regalo", "hl-pcgamer"):
+            self.assertIn(s, t)
+        data = json.loads(self.paths.offers_json.read_text(encoding="utf-8"))
+        self.assertTrue(all(o["tags"] for o in data["offers"]))

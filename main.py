@@ -189,7 +189,7 @@ class Config:
     site_title: str = "Zuplia"
     site_tagline: str = "El radar de ofertas"
     site_url: str = ""
-    max_web_offers: int = 40
+    max_web_offers: int = 1200
     carousel_size: int = 5
     carousel_min: int = 3
     carousel_max_per_category: int = 2
@@ -278,6 +278,7 @@ def parse_queries(text: str, errors: list) -> list:
 
 
 AUDIENCES = {"mujer": "PARA ELLA", "hombre": "PARA ÉL", "unisex": "PARA REGALAR"}
+HIGHLIGHT_TAGS = {"regalo": "🎁 Ideal para regalar", "util": "✅ Útil y a buen precio", "pcgamer": "🖥️ PC Gamer"}
 
 
 def campaign_active(cfg, day: dt.date) -> bool:
@@ -320,7 +321,7 @@ def load_config(env=None) -> Config:
     c.site_url = (env.get("SITE_URL") or "").strip()
     if c.site_url and not c.site_url.startswith("https://"):
         errors.append("SITE_URL debe empezar con https://")
-    c.max_web_offers = _num(env, "MAX_WEB_OFFERS", 40, errors, int, 1, 200)
+    c.max_web_offers = _num(env, "MAX_WEB_OFFERS", 1200, errors, int, 1, 3000)
     c.carousel_size = _num(env, "CAROUSEL_SIZE", 5, errors, int, 1, 10)
     c.carousel_min = _num(env, "CAROUSEL_MIN", 3, errors, int, 1, 10)
     c.carousel_max_per_category = _num(env, "CAROUSEL_MAX_PER_CATEGORY", 2, errors, int, 1, 10)
@@ -803,7 +804,7 @@ def write_affiliate_queue(path: Path, offers: list) -> int:
 # Fuente 1: curaduría manual (products.csv)
 # ----------------------------------------------------------------------------
 
-PRODUCT_FIELDS = ["id", "title", "price", "original_price", "category", "permalink", "image", "stock", "added", "extreme_ok", "seller", "sold", "audience", "campaign"]
+PRODUCT_FIELDS = ["id", "title", "price", "original_price", "category", "permalink", "image", "stock", "added", "extreme_ok", "seller", "sold", "audience", "campaign", "tags"]
 
 
 def manual_offers(paths: Paths, cfg: Config, today: dt.date, client=None) -> list:
@@ -848,6 +849,7 @@ def manual_offers(paths: Paths, cfg: Config, today: dt.date, client=None) -> lis
             "added": added.isoformat(),
             "audience": (r.get("audience") or "").strip().lower() if (r.get("audience") or "").strip().lower() in AUDIENCES else "",
             "campaign": normalize_key(r.get("campaign") or ""),
+            "tags": [t for t in (r.get("tags") or "").lower().replace(",", "|").split("|") if t.strip() in HIGHLIGHT_TAGS],
         }
         if client is not None and (o["price"] is None or not o["title"]):
             try:
@@ -1270,6 +1272,7 @@ def offers_payload(offers: list, cfg: Config, now: dt.datetime, mode: str) -> di
             "is_affiliate": bool(o.get("is_affiliate")), "score": o["score"],
             "store": "Mercado Libre", "seller": o.get("seller") or "", "sold": o.get("sold"),
             "added": o.get("added") or "", "audience": o.get("audience") or "", "campaign": o.get("campaign") or "",
+            "tags": list(o.get("tags") or []),
             "last_updated": now.isoformat(timespec="seconds"),
             "source": o.get("source", ""),
         })
@@ -1283,7 +1286,7 @@ def offers_payload(offers: list, cfg: Config, now: dt.datetime, mode: str) -> di
     }
 
 
-WEB_VERSION = "zuplia-7"  # cambiarlo fuerza a regenerar la web aunque las ofertas no cambien
+WEB_VERSION = "zuplia-8"  # cambiarlo fuerza a regenerar la web aunque las ofertas no cambien
 
 CSS = """
 :root{--bg:#09090D;--surface:#17151F;--surface-2:#201D2B;--ink:#FFFFFF;--muted:#96939F;--line:#2A2638;
@@ -1315,7 +1318,9 @@ padding:0 14px;font:inherit;font-size:.85rem;cursor:pointer}
 @media(min-width:860px){.search{order:0;flex:0 1 460px;margin-left:12px}}
 @media(max-width:859px){header.top{position:static}}
 /* Categorías */
-.cats{display:flex;gap:8px;overflow-x:auto;padding:10px 0 12px;scrollbar-width:none}
+.cats{display:flex;gap:8px;overflow-x:auto;padding:10px 0 12px;scrollbar-width:none;
+-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+@media(min-width:860px){.cats{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none}}
 .cats::-webkit-scrollbar{display:none}
 .chip{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);
 border-radius:999px;padding:7px 12px;font:inherit;font-size:.85rem;cursor:pointer;white-space:nowrap}
@@ -1391,6 +1396,14 @@ overflow:hidden;min-height:2.75em;line-height:1.38}
 .cta{margin-top:auto;display:block;text-align:center;background:var(--lime);color:var(--on-lime);text-decoration:none;
 font-weight:800;border-radius:12px;padding:11px 8px;font-size:.88rem;white-space:nowrap}
 .cta:hover{filter:brightness(1.05)}
+.hls{display:flex;flex-wrap:wrap;gap:4px}
+.hl{font-size:.68rem;font-weight:800;border-radius:6px;padding:2px 6px;background:var(--surface-2);color:var(--ink)}
+.hl-regalo{background:rgba(128,87,255,.22)}.hl-util{background:rgba(183,255,60,.16)}.hl-pcgamer{background:rgba(128,87,255,.35)}
+.xmas{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;text-align:center;
+padding:12px 16px;border-radius:16px;background:linear-gradient(90deg,rgba(128,87,255,.35),rgba(183,255,60,.18));
+border:1px solid rgba(183,255,60,.35);font-size:.92rem}
+.xmas strong{color:var(--accent-text)}.spark{color:var(--lime);font-size:1.1rem}
+.grid>li{content-visibility:auto;contain-intrinsic-size:auto 420px}
 /* Explorar */
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:var(--surface);border:1px solid var(--line);
 border-radius:18px;padding:12px;margin-bottom:14px}
@@ -1474,8 +1487,10 @@ def render_card(o: dict, size: str = "") -> str:
     sold = (f'<p class="sold">{_e(format_sold(o["sold"]))} · según {_e(o["store"])}</p>' if o.get("sold") else "")
     tag = ('<span class="tag yes" title="Zuplia puede recibir una comisión por esta compra">Link afiliado</span>'
            if o["is_affiliate"] else '<span class="tag" title="Este enlace no genera comisión">Sin monetizar</span>')
+    hl = "".join(f'<span class="hl hl-{_e(t)}">{_e(HIGHLIGHT_TAGS[t])}</span>' for t in (o.get("tags") or [])
+                 if t in HIGHLIGHT_TAGS)
     return (f'<article class="card{" card--lg" if size == "lg" else ""}">'
-            f'<div class="ph">{img}{off}</div><div class="body">'
+            f'<div class="ph">{img}{off}</div><div class="body">{('<div class="hls">' + hl + '</div>') if hl else ''}'
             f'<span class="cat">{_e(o.get("category_icon", ""))} {_e(o["category_label"])}</span>'
             f'<h3 class="title">{_e(o["title"])}</h3>{was}'
             f'<span class="now"><span class="sr">Precio actual: </span>{_e(format_ars(o["price"]))}</span>'
@@ -1513,6 +1528,14 @@ def plan_sections(offers: list, campaign: str = "") -> dict:
     camp = [o for o in sorted(offers, key=lambda o: -o["score"]) if campaign and o.get("campaign") == campaign]
     gift_her = take([o for o in camp if o.get("audience") in ("mujer", "unisex")], 10)
     gift_him = take([o for o in camp if o.get("audience") in ("hombre", "unisex")], 10)
+    tagged = lambda t: [o for o in by_score if t in (o.get("tags") or [])]  # noqa: E731
+    pcgamer = take(tagged("pcgamer"), 12)
+    gifts = tagged("regalo") + [o for o in camp if "regalo" not in (o.get("tags") or [])]
+    gifts.sort(key=lambda o: -o["score"])
+    gift_lo = take([o for o in gifts if o["price"] <= 20000], 12)
+    gift_mid = take([o for o in gifts if 20000 < o["price"] <= 60000], 12)
+    gift_hi = take([o for o in gifts if 60000 < o["price"]], 12)
+    util = take(tagged("util"), 12)
     best = take(by_score, 8)
     with_sold = [o for o in offers if o.get("sold")]
     popular = take(sorted(with_sold, key=lambda o: (-o["sold"], -o["score"])), 8) if len(with_sold) >= 3 else []
@@ -1520,7 +1543,8 @@ def plan_sections(offers: list, campaign: str = "") -> dict:
     dates = {o.get("added") for o in offers if o.get("added")}
     latest = take(sorted(offers, key=lambda o: (o.get("added") or "", o["score"]), reverse=True), 8) if len(dates) > 1 else []
     return {"featured": featured, "best": best, "popular": popular, "deals": deals, "latest": latest,
-            "gift_her": gift_her, "gift_him": gift_him}
+            "gift_her": gift_her, "gift_him": gift_him, "pcgamer": pcgamer, "util": util,
+            "gift_lo": gift_lo, "gift_mid": gift_mid, "gift_hi": gift_hi}
 
 
 def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
@@ -1547,6 +1571,10 @@ def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
         if items:
             cats_present.append((c, items))
     in_campaign = campaign_active(cfg, now.date())
+    xmas_band = (f'<div class="xmas wrap" role="note"><span class="spark" aria-hidden="true">✦</span>'
+                 f'<strong>Especial {e(cfg.campaign_label)}</strong> · Regalos para todos los gustos y presupuestos, '
+                 f'con descuento verificado. Comprás en Mercado Libre.<span class="spark" aria-hidden="true">✦</span></div>'
+                 if in_campaign else "")
     secs = plan_sections(offers, cfg.campaign if in_campaign else "") if offers else {}
 
     def rail(key, heading, sub):
@@ -1565,7 +1593,8 @@ def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
     max_disc = max((o["discount"] for o in offers), default=0)
     hero = (f'<section class="hero wrap"><div>'
             f'<span class="kicker"><span class="dot"></span>Radar activo · {e(short_updated)} h (Argentina)</span>'
-            f'<h1>Oportunidades reales en <em>todo tipo</em> de productos</h1>'
+            + (f'<h1>Regalos de {e(cfg.campaign_label)} con <em>descuento real</em></h1>' if in_campaign else
+               '<h1>Oportunidades reales en <em>todo tipo</em> de productos</h1>') +
             f'<p class="lead">{e(title)} rastrea ofertas de Mercado Libre Argentina y solo muestra descuentos verificados: '
             f'el precio anterior tiene que existir y ser mayor al actual. La compra se hace en Mercado Libre.</p>'
             f'<ul class="stats"><li><b>{total}</b>ofertas verificadas</li><li><b>{len(cats_present)}</b>categorías</li>'
@@ -1659,13 +1688,19 @@ def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
 <input id="q" type="search" placeholder="Buscá zapatillas, perfumes, cafeteras…" autocomplete="off"></form>
 <span class="spacer"></span>
 <button id="theme" class="theme" type="button">☀ Claro</button>
-</div>{chips}</header>
+</div></header>{chips}
 <main>
 {hero}
+{xmas_band}
 <div class="wrap">{demo_box}<p class="notice"><strong>Transparencia:</strong> {e(disclosure)}</p></div>
 {featured}
 {rail("gift_her", f"Regalos de {cfg.campaign_label} para ella", "Belleza, perfumes y cuidado personal con descuento verificado.")}
 {rail("gift_him", f"Regalos de {cfg.campaign_label} para él", "Perfumes, afeitadoras y cuidado personal con descuento verificado.")}
+{rail("gift_lo", "🎁 Regalos hasta $20.000", "Ideas para regalar sin gastar de más, con descuento verificado.")}
+{rail("gift_mid", "🎁 Regalos de $20.000 a $60.000", "El rango más elegido para regalar en las fiestas.")}
+{rail("gift_hi", "🎁 Regalos especiales, más de $60.000", "Para quedar muy bien: tecnología, perfumes, electro y más.")}
+{rail("pcgamer", "🖥️ PC Gamer en oferta", "Equipos armados con descuento verificado. Revisá bien las especificaciones antes de comprar.")}
+{rail("util", "✅ Útiles y a buen precio", "Cosas que sirven todos los días, baratas y muy vendidas.")}
 {rail("best", "Mejores oportunidades", "Ordenadas por nuestro puntaje: descuento, categoría, precio y calidad de la publicación.")}
 {rail("popular", "Populares", "Las más vendidas según los datos que muestra Mercado Libre.")}
 {rail("deals", "Mayores descuentos verificados", "Precio anterior comprobado contra el precio actual.")}
