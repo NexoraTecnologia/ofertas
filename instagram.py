@@ -110,8 +110,11 @@ class IgClient:
         except urllib.error.URLError as e:
             raise IgError(f"{method} {path}: sin conexión ({e.reason})") from None
 
+    def me(self) -> dict:
+        return self._call("GET", "me", {"fields": "user_id,username"})
+
     def user_id(self) -> str:
-        return str(self._call("GET", "me", {"fields": "user_id,username"})["user_id"])
+        return str(self.me()["user_id"])
 
     def recent_captions(self, uid: str, n=5) -> list[str]:
         data = self._call("GET", f"{uid}/media", {"fields": "caption,timestamp", "limit": n}).get("data", [])
@@ -180,6 +183,14 @@ def publish(root: Path, day: dt.date, env=None, client=None, opener=None, sleep=
                  len(urls))
         for u in urls:
             log.info("  %s", u)
+        if not (client or env.get("IG_ACCESS_TOKEN")):
+            return "dry-run"
+        # Con token: verifica la conexión y que la web sirva las imágenes, sin publicar.
+        client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""))
+        me = client.me()
+        log.info("Instagram: token válido para @%s (id %s).", me.get("username", "?"), me.get("user_id", "?"))
+        wait_public(urls, opener=opener, sleep=sleep)
+        log.info("Instagram: las %d imágenes ya se ven en la web. Todo listo para publicar.", len(urls))
         return "dry-run"
     client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""))
     uid = (env.get("IG_USER_ID") or "").strip() or client.user_id()

@@ -28,6 +28,9 @@ class FakeClient:
     def user_id(self):
         return "17841"
 
+    def me(self):
+        return {"user_id": "17841", "username": "zuplia.ofertas"}
+
     def recent_captions(self, uid, n=5):
         return self.recent
 
@@ -84,9 +87,14 @@ class TestInstagram(unittest.TestCase):
     def test_ensayo_no_publica(self):
         self.staged()
         c = FakeClient()
-        r = ig.publish(self.root, DAY, env={"SITE_URL": "https://x.github.io/ofertas"}, client=c)
-        self.assertEqual(r, "dry-run")
+        r = ig.publish(self.root, DAY, env={"SITE_URL": "https://x.github.io/ofertas"}, client=c, opener=ok_opener,
+                       sleep=lambda s: None)
+        self.assertEqual(r, "dry-run")  # verifica token e imágenes, pero no publica
         self.assertIsNone(c.published)
+
+    def test_ensayo_sin_token(self):
+        self.staged()
+        self.assertEqual(ig.publish(self.root, DAY, env={}), "dry-run")
 
     def test_publica_con_urls_publicas(self):
         self.staged()
