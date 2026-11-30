@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-11-30T18:00:14-03:00",
+  "updated_at": "2026-11-30T18:39:21-03:00",
   "entries": {
     "MLA1480654915": {
       "id": "MLA1480654915",
@@ -18,6 +18,38 @@
       "price": 18997.0,
       "url": "https://meli.la/2XwS2cr"
     },
+    "MLA1822260175": {
+      "id": "MLA1822260175",
+      "first_used": "2026-11-30",
+      "appearances": [
+        {
+          "date": "2026-11-30",
+          "discount": 61.6,
+          "price": 30455.0
+        }
+      ],
+      "title": "Zapatillas Deportivas Para Hombre Con Sistema De Ajuste Rápido",
+      "last_used": "2026-11-30",
+      "discount": 61.6,
+      "price": 30455.0,
+      "url": "https://meli.la/2FEDsLa"
+    },
+    "MLA1935970579": {
+      "id": "MLA1935970579",
+      "first_used": "2026-11-30",
+      "appearances": [
+        {
+          "date": "2026-11-30",
+          "discount": 72.0,
+          "price": 20719.0
+        }
+      ],
+      "title": "Set Manicura Y Pedicura 32 Piezas",
+      "last_used": "2026-11-30",
+      "discount": 72.0,
+      "price": 20719.0,
+      "url": "https://meli.la/2J99V62"
+    },
     "MLA1951575817": {
       "id": "MLA1951575817",
       "first_used": "2026-11-30",
@@ -33,6 +65,54 @@
       "discount": 68.6,
       "price": 29080.0,
       "url": "https://meli.la/2QxyS9q"
+    },
+    "MLA2539364118": {
+      "id": "MLA2539364118",
+      "first_used": "2026-11-30",
+      "appearances": [
+        {
+          "date": "2026-11-30",
+          "discount": 70.0,
+          "price": 28999.0
+        }
+      ],
+      "title": "Móvil Cunero Love 4090 Para Bebés Diseño Colorido",
+      "last_used": "2026-11-30",
+      "discount": 70.0,
+      "price": 28999.0,
+      "url": "https://meli.la/1DYnSkt"
+    },
+    "MLA3491770032": {
+      "id": "MLA3491770032",
+      "first_used": "2026-11-30",
+      "appearances": [
+        {
+          "date": "2026-11-30",
+          "discount": 65.9,
+          "price": 21975.0
+        }
+      ],
+      "title": "Espejo Maquillaje Giratorio 180 Pantalla Táctil Luz Led Ajus Blanco",
+      "last_used": "2026-11-30",
+      "discount": 65.9,
+      "price": 21975.0,
+      "url": "https://meli.la/2hGXhbS"
+    },
+    "MLA3597182208": {
+      "id": "MLA3597182208",
+      "first_used": "2026-11-30",
+      "appearances": [
+        {
+          "date": "2026-11-30",
+          "discount": 62.6,
+          "price": 25859.0
+        }
+      ],
+      "title": "Zapatillas Running Deportivas Livianas Con Cordones Mujer",
+      "last_used": "2026-11-30",
+      "discount": 62.6,
+      "price": 25859.0,
+      "url": "https://meli.la/2YgUAt4"
     },
     "MLA3863684542": {
       "id": "MLA3863684542",
