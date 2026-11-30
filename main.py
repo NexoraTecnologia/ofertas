@@ -1952,6 +1952,9 @@ def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False
     cat = category_label(o["category"]).upper()
     fcat = get_font(36, True)
     cw = d.textlength(cat, font=fcat)
+    if 80 + w + 56 + 30 > SLIDE_W - 80 - cw - 56:  # no entran los dos chips: categoría corta
+        cat = re.split(r" Y |,", cat)[0].strip()
+        cw = d.textlength(cat, font=fcat)
     d.rounded_rectangle((SLIDE_W - 80 - cw - 56, 110, SLIDE_W - 80, 180), 35, outline=VIOLET, width=4)
     d.text((SLIDE_W - 80 - cw - 28, 121), cat, font=fcat, fill=WHITE)
     card = (80, 220, 1000, 1060)
