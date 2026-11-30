@@ -152,6 +152,28 @@ class TestInstagram(unittest.TestCase):
         self.assertNotIn("SECRETO123", seen[0].full_url)
         self.assertIn(b"SECRETO123", seen[0].data)
 
+    def test_token_unificado_usa_graph_facebook(self):
+        seen = []
+
+        class R(FakeResp):
+            def read(self):
+                return b'{"id": "17841", "username": "zuplia.ofertas"}'
+
+        def opener(req, timeout=0):
+            seen.append(req)
+            return R()
+
+        with self.assertRaises(ig.IgError):
+            ig.IgClient("EAAxyz")  # sin IG_USER_ID no sabe a qué cuenta publicar
+        c = ig.IgClient(" EAAxyz\n", user_id="17841", opener=opener)
+        self.assertEqual(c.me(), {"user_id": "17841", "username": "zuplia.ofertas"})
+        self.assertTrue(seen[0].full_url.startswith("https://graph.facebook.com/17841?"))
+        self.assertEqual(c.user_id(), "17841")
+        self.assertEqual(ig.refresh(env={}, client=c), -1)
+        c2 = ig.IgClient("IGAxyz", opener=opener)
+        c2.me()
+        self.assertTrue(seen[-1].full_url.startswith("https://graph.instagram.com/me?"))
+
     def test_sin_token(self):
         with self.assertRaises(ig.IgError):
             ig.IgClient("")

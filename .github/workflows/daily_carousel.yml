@@ -179,6 +179,7 @@ jobs:
         env:
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           IG_API_VERSION: ${{ vars.IG_API_VERSION }}
+          IG_USER_ID: ${{ vars.IG_USER_ID }}
           IG_TOKEN_FILE: ${{ runner.temp }}/ig_token.txt
           GH_TOKEN: ${{ secrets.ML_SECRETS_PAT }}
         run: |

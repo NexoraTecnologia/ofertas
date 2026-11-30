@@ -27,7 +27,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-API = "https://graph.instagram.com"
+API = "https://graph.instagram.com"       # token de "inicio de sesión con Instagram" (IGA…)
+API_FB = "https://graph.facebook.com"     # token de "inicio de sesión unificado" (EAA…)
 KEEP_DAYS = 3  # carpetas docs/ig/<fecha> que se conservan
 DEFAULT_SITE = "https://nexoratecnologia.github.io/ofertas/"
 log = logging.getLogger("instagram")
@@ -82,11 +83,16 @@ def stage(root: Path, day: dt.date) -> list[Path]:
 
 
 class IgClient:
-    def __init__(self, token: str, version: str = "", opener=None):
+    def __init__(self, token: str, version: str = "", opener=None, user_id: str = ""):
+        token = (token or "").strip().strip("'\"").strip()  # tolera espacios, saltos de línea o comillas al pegar
         if not token:
             raise IgError("falta IG_ACCESS_TOKEN")
         self.token = token
-        self.base = API + (f"/{version.strip('/')}" if version else "")
+        self.unified = token.startswith("EAA")
+        self.uid = (user_id or "").strip()
+        if self.unified and not self.uid:
+            raise IgError("con el token de inicio de sesión unificado (EAA…) falta la variable IG_USER_ID")
+        self.base = (API_FB if self.unified else API) + (f"/{version.strip('/')}" if version else "")
         self.open = opener or urllib.request.urlopen
 
     def _call(self, method: str, path: str, params: dict | None = None) -> dict:
@@ -111,10 +117,13 @@ class IgClient:
             raise IgError(f"{method} {path}: sin conexión ({e.reason})") from None
 
     def me(self) -> dict:
+        if self.unified:
+            r = self._call("GET", self.uid, {"fields": "id,username"})
+            return {"user_id": r.get("id"), "username": r.get("username")}
         return self._call("GET", "me", {"fields": "user_id,username"})
 
     def user_id(self) -> str:
-        return str(self.me()["user_id"])
+        return self.uid or str(self.me()["user_id"])
 
     def recent_captions(self, uid: str, n=5) -> list[str]:
         data = self._call("GET", f"{uid}/media", {"fields": "caption,timestamp", "limit": n}).get("data", [])
@@ -143,6 +152,8 @@ class IgClient:
         return self._call("POST", f"{uid}/media_publish", {"creation_id": r["id"]})["id"]
 
     def refresh(self) -> dict:
+        if self.unified:
+            return {}  # el token unificado no se renueva por esta vía (según la configuración, no vence)
         return self._call("GET", "refresh_access_token", {"grant_type": "ig_refresh_token"})
 
 
@@ -186,13 +197,13 @@ def publish(root: Path, day: dt.date, env=None, client=None, opener=None, sleep=
         if not (client or env.get("IG_ACCESS_TOKEN")):
             return "dry-run"
         # Con token: verifica la conexión y que la web sirva las imágenes, sin publicar.
-        client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""))
+        client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""), user_id=env.get("IG_USER_ID", ""))
         me = client.me()
         log.info("Instagram: token válido para @%s (id %s).", me.get("username", "?"), me.get("user_id", "?"))
         wait_public(urls, opener=opener, sleep=sleep)
         log.info("Instagram: las %d imágenes ya se ven en la web. Todo listo para publicar.", len(urls))
         return "dry-run"
-    client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""))
+    client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""), user_id=env.get("IG_USER_ID", ""))
     uid = (env.get("IG_USER_ID") or "").strip() or client.user_id()
     # El tema se repite día por medio: se compara el texto completo (la lista de productos cambia cada día).
     norm = lambda t: " ".join(t.split())
@@ -207,8 +218,11 @@ def publish(root: Path, day: dt.date, env=None, client=None, opener=None, sleep=
 
 def refresh(env=None, client=None) -> int:
     env = os.environ if env is None else env
-    client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""))
+    client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""), user_id=env.get("IG_USER_ID", ""))
     data = client.refresh()
+    if getattr(client, "unified", False):
+        log.info("Instagram: token de inicio de sesión unificado; no usa la renovación de 60 días.")
+        return -1
     token = data.get("access_token")
     if not token:
         raise IgError("Instagram no devolvió un token nuevo")
