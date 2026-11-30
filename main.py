@@ -1512,8 +1512,9 @@ def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False
     d.text((SLIDE_W - 80 - cw - 28, 121), cat, font=fcat, fill=WHITE)
     card = (80, 220, 1000, 1060)
     d.rounded_rectangle(card, 48, fill=WHITE)
-    ph = photo.copy()
-    ph.thumbnail((card[2] - card[0] - 110, card[3] - card[1] - 110))
+    box_w, box_h = card[2] - card[0] - 110, card[3] - card[1] - 110
+    scale = min(box_w / photo.width, box_h / photo.height)  # agranda o achica para llenar la tarjeta
+    ph = photo.resize((max(1, int(photo.width * scale)), max(1, int(photo.height * scale))), Image.LANCZOS)
     img.paste(ph, (card[0] + (card[2] - card[0] - ph.width) // 2, card[1] + (card[3] - card[1] - ph.height) // 2))
     cx, cy, r = 880, 300, 130
     d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ACCENT, outline=WHITE, width=8)
