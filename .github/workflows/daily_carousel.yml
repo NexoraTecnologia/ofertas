@@ -27,6 +27,9 @@ jobs:
       SITE_URL: ${{ vars.SITE_URL }}
       SITE_TAGLINE: ${{ vars.SITE_TAGLINE }}
       CAROUSEL_MAX_PER_CATEGORY: ${{ vars.CAROUSEL_MAX_PER_CATEGORY }}
+      INSTAGRAM_USER: ${{ vars.INSTAGRAM_USER }}
+      TIKTOK_CTA: ${{ vars.TIKTOK_CTA }}
+      INSTAGRAM_CTA: ${{ vars.INSTAGRAM_CTA }}
       MIN_DISCOUNT: ${{ vars.MIN_DISCOUNT }}
       MAX_DISCOUNT: ${{ vars.MAX_DISCOUNT }}
       QUERIES: ${{ vars.QUERIES }}
@@ -97,8 +100,8 @@ jobs:
         with:
           name: carrusel-${{ github.run_number }}
           path: |
-            carousel/images/*.png
-            carousel/caption.txt
+            carousel/tiktok/
+            carousel/instagram/
           if-no-files-found: error
           retention-days: 14
 

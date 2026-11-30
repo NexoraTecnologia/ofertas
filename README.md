@@ -69,7 +69,7 @@ affiliate_links.json        tus links afiliados oficiales (ID -> link)
 affiliate_queue.csv         generado: ofertas que esperan link afiliado
 seen.json                   ofertas ya usadas en carruseles
 docs/index.html, offers.json  la web (GitHub Pages)
-carousel/images/*.png, caption.txt   el carrusel (no se sube al repo: va como Artifact)
+carousel/tiktok/, carousel/instagram/   los carruseles (no se suben al repo: van como Artifact)
 tests/test_main.py          pruebas automáticas
 .github/workflows/          automatizaciones (web cada 3 h, carrusel diario)
 .env.example                todas las opciones configurables
@@ -116,8 +116,8 @@ Funciona **sin internet, sin credenciales y sin API**. Usa productos ficticios m
 python main.py --demo
 ```
 
-Genera `docs/index.html`, `docs/offers.json`, `carousel/images/*.png` (7 imágenes 1080×1920),
-`carousel/caption.txt` y `seen_demo.json` (el `seen.json` real **no se toca**).
+Genera `docs/index.html`, `docs/offers.json`, `carousel/tiktok/images/*.png` (7 imágenes 1080×1920),
+`carousel/instagram/images/*.png` (7 imágenes 1080×1350), un `caption.txt` en cada carpeta y `seen_demo.json` (el `seen.json` real **no se toca**).
 
 Para ver la web con imágenes, serví la carpeta `docs`:
 
@@ -352,9 +352,17 @@ cuántas lo son.
 
 ## 19. Descargar el carrusel (Artifact)
 
-**Actions → Carrusel diario (TikTok) →** la ejecución del día **→ Artifacts → `carrusel-N`** (ZIP con
-los PNG y `caption.txt`). Se guarda 14 días. Subí las imágenes en orden como "Foto" en TikTok y pegá
-el caption. Si ese día no hubo suficientes ofertas nuevas, no hay Artifact y el log explica el motivo.
+**Actions → Carrusel diario (TikTok) →** la ejecución del día **→ Artifacts → `carrusel-N`**. El ZIP trae
+dos carpetas con los mismos productos:
+
+- `tiktok/`: 1080×1920, dice **"LINK EN MI INSTAGRAM"** (TikTok todavía no permite link en la bio). Subí las
+  imágenes en orden como "Foto" y pegá `tiktok/caption.txt`.
+- `instagram/`: 1080×1350 (formato vertical del feed), dice **"LINK EN MI BIO"**. Subilo como carrusel y pegá
+  `instagram/caption.txt`.
+
+Para que el caption de TikTok nombre tu cuenta, creá la variable `INSTAGRAM_USER` (por ejemplo
+`zuplia.ofertas`) en **Settings → Secrets and variables → Actions → Variables**. Los textos de los botones se
+cambian con `TIKTOK_CTA` e `INSTAGRAM_CTA`. Se guarda 14 días. Si ese día no hubo suficientes ofertas nuevas, no hay Artifact y el log explica el motivo.
 
 ## 20. Modificar categorías, búsquedas y ranking
 

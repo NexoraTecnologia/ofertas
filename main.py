@@ -193,6 +193,9 @@ class Config:
     carousel_size: int = 5
     carousel_min: int = 3
     carousel_max_per_category: int = 2
+    instagram_user: str = ""
+    tiktok_cta: str = "LINK EN MI INSTAGRAM"
+    instagram_cta: str = "LINK EN MI BIO"
     campaign: str = "navidad"          # etiqueta de campaña en products.csv ('' = sin campaña)
     campaign_label: str = "Navidad"
     campaign_from: str = "12-01"       # MM-DD, se repite todos los años
@@ -325,6 +328,10 @@ def load_config(env=None) -> Config:
     c.carousel_size = _num(env, "CAROUSEL_SIZE", 5, errors, int, 1, 10)
     c.carousel_min = _num(env, "CAROUSEL_MIN", 3, errors, int, 1, 10)
     c.carousel_max_per_category = _num(env, "CAROUSEL_MAX_PER_CATEGORY", 2, errors, int, 1, 10)
+    iu = (env.get("INSTAGRAM_USER") or "").strip()
+    c.instagram_user = ("@" + iu.lstrip("@")) if iu else ""
+    c.tiktok_cta = (env.get("TIKTOK_CTA") or "LINK EN MI INSTAGRAM").strip().upper()[:28]
+    c.instagram_cta = (env.get("INSTAGRAM_CTA") or "LINK EN MI BIO").strip().upper()[:28]
     camp = (env.get("CAMPAIGN") if env.get("CAMPAIGN") is not None else "navidad").strip().lower()
     c.campaign = "" if camp in ("", "ninguna", "no", "off") else normalize_key(camp)
     c.campaign_label = (env.get("CAMPAIGN_LABEL") or c.campaign.capitalize() or "Campaña").strip()
@@ -374,8 +381,10 @@ class Paths:
         self.offers_json = self.docs / "offers.json"
         self.demo_img = self.docs / "demo_img"
         self.carousel = r / "carousel"
-        self.carousel_images = self.carousel / "images"
-        self.caption = self.carousel / "caption.txt"
+        self.carousel_images = self.carousel / "tiktok" / "images"      # 1080x1920
+        self.caption = self.carousel / "tiktok" / "caption.txt"
+        self.ig_images = self.carousel / "instagram" / "images"         # 1080x1350
+        self.ig_caption = self.carousel / "instagram" / "caption.txt"
         self.carousel_status = self.carousel / "status.json"
         self.seen = r / "seen.json"
         self.seen_demo = r / "seen_demo.json"
@@ -1807,19 +1816,41 @@ ON_ACCENT = (9, 9, 13)                             # texto sobre lima
 WHITE, MUTED = (255, 255, 255), (150, 147, 159)    # blanco y gris secundario
 
 
-def _background():
+# Formatos de carrusel: TikTok (9:16) e Instagram feed (4:5). Cada uno con su diagramación.
+FORMATS = {"tiktok": (1080, 1920), "instagram": (1080, 1350)}
+LAYOUTS = {
+    1920: dict(brand=160, kicker=330, top=470, top_size=250, l1=760, l1_size=150, l2=930, l2_size=150, l2t_size=140,
+               date=1130, date_size=54, thumbs=1290, thumb=150, swipe=1510, swipe_size=56, tag=1610, tag_size=40,
+               chip=110, card=(80, 220, 1000, 1060), badge=(880, 300, 130), title=1110, title_size=60, title_lh=76,
+               was=1290, was_size=58, price_dy=70, price_size=132, cta=1570, cta_h=120, cta_size=58,
+               note1=1722, note2=1768, note_size=32,
+               f_logo=(230, 300), f_title=600, f_title_size=110, f_t1=760, f_t2=840, f_t_size=60, f_cta=1000, f_cta_h=140,
+               f_cta_size=66, f_handle=1165, f_share1=1250, f_share2=1320, f_share_size=54, f_brand=1470, f_aff=1600,
+               glow=(-420, 1460, 380, 2260)),
+    1350: dict(brand=50, kicker=170, top=262, top_size=200, l1=490, l1_size=120, l2=612, l2_size=120, l2t_size=112,
+               date=760, date_size=44, thumbs=850, thumb=130, swipe=1030, swipe_size=50, tag=1110, tag_size=36,
+               chip=50, card=(90, 130, 990, 770), badge=(885, 235, 100), title=790, title_size=52, title_lh=64,
+               was=920, was_size=50, price_dy=52, price_size=104, cta=1112, cta_h=100, cta_size=50,
+               note1=1240, note2=1278, note_size=26,
+               f_logo=(220, 70), f_title=330, f_title_size=96, f_t1=465, f_t2=530, f_t_size=50, f_cta=640, f_cta_h=120,
+               f_cta_size=58, f_handle=780, f_share1=860, f_share2=915, f_share_size=46, f_brand=1010, f_aff=1120,
+               glow=(-420, 1000, 320, 1700)),
+}
+
+
+def _background(H=SLIDE_H):
     from PIL import Image, ImageDraw
 
-    grad = Image.linear_gradient("L").resize((SLIDE_W, SLIDE_H))
-    img = Image.composite(Image.new("RGB", (SLIDE_W, SLIDE_H), BG_BOTTOM),
-                          Image.new("RGB", (SLIDE_W, SLIDE_H), BG_TOP), grad)
+    L = LAYOUTS[H]
+    grad = Image.linear_gradient("L").resize((SLIDE_W, H))
+    img = Image.composite(Image.new("RGB", (SLIDE_W, H), BG_BOTTOM), Image.new("RGB", (SLIDE_W, H), BG_TOP), grad)
     d = ImageDraw.Draw(img, "RGBA")
     cx, cy = 980, 140  # radar de la marca, sutil, en la esquina
     for r in (220, 380, 540, 700):
         d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(128, 87, 255, 38), width=3)
     d.line((cx - 720, cy, cx + 100, cy), fill=(128, 87, 255, 30), width=2)
     d.line((cx, cy - 100, cx, cy + 720), fill=(128, 87, 255, 30), width=2)
-    d.ellipse((-420, 1460, 380, 2260), fill=(183, 255, 60, 22))
+    d.ellipse(L["glow"], fill=(183, 255, 60, 22))
     return img
 
 
@@ -1882,46 +1913,53 @@ def _brand_row(img, d, y, title):
     d.text((x + 104, y + 12), title, font=f, fill=WHITE)
 
 
-def _demo_mark(d):
+def _demo_mark(d, H=SLIDE_H):
     f = get_font(36, True)
     label = "DEMO · CONTENIDO FICTICIO"
     w = d.textlength(label, font=f)
-    x0, y0 = (SLIDE_W - w - 60) / 2, 1820
+    x0, y0 = (SLIDE_W - w - 60) / 2, H - 100
     d.rounded_rectangle((x0, y0, x0 + w + 60, y0 + 60), 30, fill=VIOLET)
     d.text((x0 + 30, y0 + 9), label, font=f, fill=WHITE)
 
 
-def _sparkles(d):
+def _sparkles(d, H=SLIDE_H):
     """Destellos sutiles (estrellas de 4 puntas) para piezas de campaña."""
+    k = H / 1920
     pts = [(110, 300, 18, ACCENT), (980, 440, 14, WHITE), (60, 1010, 12, WHITE), (1020, 1180, 18, ACCENT),
            (70, 760, 10, VIOLET), (1010, 860, 12, VIOLET), (990, 1720, 12, WHITE), (90, 1700, 14, ACCENT)]
     for x, y, r, col in pts:
+        y = y * k
         d.polygon([(x, y - r * 2.2), (x + r * .45, y - r * .45), (x + r * 2.2, y), (x + r * .45, y + r * .45),
                    (x, y + r * 2.2), (x - r * .45, y + r * .45), (x - r * 2.2, y), (x - r * .45, y - r * .45)], fill=col)
 
 
-def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False, theme=None):
+def _pill(d, y, h, text, font, fill=ACCENT, ink=None, pad=60):
+    w = d.textlength(text, font=font)
+    x0 = (SLIDE_W - w - 2 * pad) / 2
+    d.rounded_rectangle((x0, y, x0 + w + 2 * pad, y + h), h // 2, fill=fill)
+    d.text((x0 + pad, y + (h - font.size) / 2 - 4), text, font=font, fill=ink or ON_ACCENT)
+
+
+def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False, theme=None, H=SLIDE_H):
     from PIL import Image, ImageDraw
 
-    img = _background()
+    L = LAYOUTS[H]
+    img = _background(H)
     d = ImageDraw.Draw(img)
-    _brand_row(img, d, 160, cfg.site_title)
+    _brand_row(img, d, L["brand"], cfg.site_title)
     if theme:
-        _sparkles(d)
-        kicker = f"ESPECIAL {theme['label'].upper()}"
+        _sparkles(d, H)
         fk = get_font(46, True)
-        kw = d.textlength(kicker, font=fk)
-        d.rounded_rectangle(((SLIDE_W - kw) / 2 - 36, 330, (SLIDE_W + kw) / 2 + 36, 406), 38, fill=VIOLET)
-        _center(d, 340, kicker, fk, WHITE)
-        _center(d, 470, f"TOP {n}", get_font(250, True), ACCENT)
-        _center(d, 760, "REGALOS", get_font(150, True), WHITE)
-        _center(d, 930, theme["for"], get_font(140, True), ACCENT)
+        _pill(d, L["kicker"], 76, f"ESPECIAL {theme['label'].upper()}", fk, fill=VIOLET, ink=WHITE, pad=36)
+        _center(d, L["top"], f"TOP {n}", get_font(L["top_size"], True), ACCENT)
+        _center(d, L["l1"], "REGALOS", get_font(L["l1_size"], True), WHITE)
+        _center(d, L["l2"], theme["for"], get_font(L["l2t_size"], True), ACCENT)
     else:
-        _center(d, 470, f"TOP {n}", get_font(250, True), ACCENT)
-        _center(d, 760, "OFERTAS", get_font(150, True), WHITE)
-        _center(d, 930, "DE HOY", get_font(150, True), WHITE)
-    _center(d, 1130, fecha_larga(now).capitalize(), get_font(54), MUTED)
-    size, gap = 150, 24
+        _center(d, L["top"], f"TOP {n}", get_font(L["top_size"], True), ACCENT)
+        _center(d, L["l1"], "OFERTAS", get_font(L["l1_size"], True), WHITE)
+        _center(d, L["l2"], "DE HOY", get_font(L["l2_size"], True), WHITE)
+    _center(d, L["date"], fecha_larga(now).capitalize(), get_font(L["date_size"]), MUTED)
+    size, gap = L["thumb"], 24
     k = len(thumbs)
     x0 = (SLIDE_W - (k * size + (k - 1) * gap)) / 2
     for i, t in enumerate(thumbs):
@@ -1931,104 +1969,116 @@ def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False
         tile.paste(th, ((size - th.width) // 2, (size - th.height) // 2))
         mask = Image.new("L", (size, size), 0)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, size, size), 28, fill=255)
-        img.paste(tile, (int(x0 + i * (size + gap)), 1290), mask)
-    _center(d, 1510, "Deslizá para verlas  →", get_font(56, True), WHITE)
-    _center(d, 1610, cfg.site_tagline, get_font(40), MUTED)
+        img.paste(tile, (int(x0 + i * (size + gap)), L["thumbs"]), mask)
+    _center(d, L["swipe"], "Deslizá para verlas  →", get_font(L["swipe_size"], True), WHITE)
+    _center(d, L["tag"], cfg.site_tagline, get_font(L["tag_size"]), MUTED)
     if demo:
-        _demo_mark(d)
+        _demo_mark(d, H)
     return img
 
 
-def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False, theme=None):
+def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False, theme=None, H=SLIDE_H,
+                   cta="LINK EN MI BIO"):
     from PIL import Image, ImageDraw
 
-    img = _background()
+    L = LAYOUTS[H]
+    img = _background(H)
     d = ImageDraw.Draw(img)
     fchip = get_font(40, True)
     label = f"{idx}/{total}" + (f" · {theme['for']}" if theme else "")
     w = d.textlength(label, font=fchip)
-    d.rounded_rectangle((80, 110, 80 + w + 56, 180), 35, fill=ACCENT)
-    d.text((108, 118), label, font=fchip, fill=ON_ACCENT)
+    cy0 = L["chip"]
+    d.rounded_rectangle((80, cy0, 80 + w + 56, cy0 + 70), 35, fill=ACCENT)
+    d.text((108, cy0 + 8), label, font=fchip, fill=ON_ACCENT)
     cat = category_label(o["category"]).upper()
     fcat = get_font(36, True)
     cw = d.textlength(cat, font=fcat)
     if 80 + w + 56 + 30 > SLIDE_W - 80 - cw - 56:  # no entran los dos chips: categoría corta
         cat = re.split(r" Y |,", cat)[0].strip()
         cw = d.textlength(cat, font=fcat)
-    d.rounded_rectangle((SLIDE_W - 80 - cw - 56, 110, SLIDE_W - 80, 180), 35, outline=VIOLET, width=4)
-    d.text((SLIDE_W - 80 - cw - 28, 121), cat, font=fcat, fill=WHITE)
-    card = (80, 220, 1000, 1060)
+    d.rounded_rectangle((SLIDE_W - 80 - cw - 56, cy0, SLIDE_W - 80, cy0 + 70), 35, outline=VIOLET, width=4)
+    d.text((SLIDE_W - 80 - cw - 28, cy0 + 11), cat, font=fcat, fill=WHITE)
+    card = L["card"]
     d.rounded_rectangle(card, 48, fill=WHITE)
     box_w, box_h = card[2] - card[0] - 110, card[3] - card[1] - 110
     scale = min(box_w / photo.width, box_h / photo.height)  # agranda o achica para llenar la tarjeta
     ph = photo.resize((max(1, int(photo.width * scale)), max(1, int(photo.height * scale))), Image.LANCZOS)
     img.paste(ph, (card[0] + (card[2] - card[0] - ph.width) // 2, card[1] + (card[3] - card[1] - ph.height) // 2))
-    cx, cy, r = 880, 300, 130
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ACCENT, outline=VIOLET, width=10)
+    bx, by, r = L["badge"]
+    d.ellipse((bx - r, by - r, bx + r, by + r), fill=ACCENT, outline=VIOLET, width=10)
     pct = f"-{int(round(o['discount']))}%"
-    fb = get_font(84, True)
-    d.text((cx - d.textlength(pct, font=fb) / 2, cy - 72), pct, font=fb, fill=ON_ACCENT)
-    fo = get_font(40, True)
-    d.text((cx - d.textlength("OFF", font=fo) / 2, cy + 22), "OFF", font=fo, fill=ON_ACCENT)
+    fb = get_font(int(r * 0.65), True)
+    d.text((bx - d.textlength(pct, font=fb) / 2, by - r * 0.55), pct, font=fb, fill=ON_ACCENT)
+    fo = get_font(int(r * 0.31), True)
+    d.text((bx - d.textlength("OFF", font=fo) / 2, by + r * 0.17), "OFF", font=fo, fill=ON_ACCENT)
     title = o["title"].replace("[DEMO] ", "")
-    ft = get_font(60, True)
+    ft = get_font(L["title_size"], True)
     lines = _wrap(d, title, ft, 900, 2)
-    y = 1110 + (38 if len(lines) == 1 else 0)
+    shift = L["title_lh"] // 2 if len(lines) == 1 else 0
+    y = L["title"] + shift
     for line in lines:
         d.text((90, y), line, font=ft, fill=WHITE)
-        y += 76
-    fw = get_font(58)
+        y += L["title_lh"]
+    fw = get_font(L["was_size"])
     was = format_ars(o["original_price"])
-    wy = 1290 - (38 if len(lines) == 1 else 0)
+    wy = L["was"] - shift
     d.text((90, wy), was, font=fw, fill=MUTED)
     ww = d.textlength(was, font=fw)
-    d.line((86, wy + 36, 94 + ww, wy + 36), fill=MUTED, width=5)
-    fp = get_font(132, True)
-    d.text((84, wy + 70), format_ars(o["price"]), font=fp, fill=WHITE)
-    fc = get_font(58, True)
-    cta = "LINK EN MI BIO"
-    cw = d.textlength(cta, font=fc)
-    bx0, by0 = (SLIDE_W - cw - 120) / 2, 1570
-    d.rounded_rectangle((bx0, by0, bx0 + cw + 120, by0 + 120), 60, fill=ACCENT)
-    d.text((bx0 + 60, by0 + 26), cta, font=fc, fill=ON_ACCENT)
-    _center(d, 1722, "Precio al momento de publicar. Puede cambiar.", get_font(32), MUTED)
-    _center(d, 1768, "La compra se realiza en Mercado Libre.", get_font(32), MUTED)
+    d.line((86, wy + L["was_size"] * 0.62, 94 + ww, wy + L["was_size"] * 0.62), fill=MUTED, width=5)
+    d.text((84, wy + L["price_dy"]), format_ars(o["price"]), font=get_font(L["price_size"], True), fill=WHITE)
+    _pill(d, L["cta"], L["cta_h"], cta, get_font(L["cta_size"], True))
+    fn = get_font(L["note_size"])
+    _center(d, L["note1"], "Precio al momento de publicar. Puede cambiar.", fn, MUTED)
+    _center(d, L["note2"], "La compra se realiza en Mercado Libre.", fn, MUTED)
     if demo:
-        _demo_mark(d)
+        _demo_mark(d, H)
     return img
 
 
-def render_final(cfg: Config, any_affiliate: bool, demo=False, theme=None):
+def render_final(cfg: Config, any_affiliate: bool, demo=False, theme=None, H=SLIDE_H, cta="VER TODAS EN MI BIO",
+                 where="el link de mi bio", handle=""):
     from PIL import ImageDraw
 
-    img = _background()
+    L = LAYOUTS[H]
+    img = _background(H)
     d = ImageDraw.Draw(img)
-    _logo(img, d, (SLIDE_W - 300) / 2, 230, 300)
+    lx, size = L["f_logo"][1], L["f_logo"][0]
+    _logo(img, d, (SLIDE_W - size) / 2, lx, size)
+    ft = get_font(L["f_t_size"])
     if theme:
-        _sparkles(d)
-        _center(d, 600, "¡Felices fiestas!", get_font(110, True), WHITE)
-        _center(d, 760, f"Más regalos con descuento en {cfg.site_title}:", get_font(54), MUTED)
+        _sparkles(d, H)
+        _center(d, L["f_title"], "¡Felices fiestas!", get_font(L["f_title_size"], True), WHITE)
+        _center(d, L["f_t1"], f"Más regalos con descuento en {cfg.site_title}:", get_font(L["f_t_size"] - 6), MUTED)
     else:
-        _center(d, 600, "¿Te sirvieron?", get_font(110, True), WHITE)
-        _center(d, 760, f"Todas las ofertas están en {cfg.site_title}:", get_font(60), MUTED)
-    _center(d, 840, "el link de mi bio", get_font(60), MUTED)
-    fc = get_font(66, True)
-    cta = "VER TODAS EN MI BIO"
-    cw = d.textlength(cta, font=fc)
-    bx0 = (SLIDE_W - cw - 140) / 2
-    d.rounded_rectangle((bx0, 1000, bx0 + cw + 140, 1140), 70, fill=ACCENT)
-    d.text((bx0 + 70, 1030), cta, font=fc, fill=ON_ACCENT)
-    _center(d, 1250, "Guardá este carrusel y compartilo", get_font(54, True), WHITE)
-    _center(d, 1320, "con quien esté buscando ofertas", get_font(54, True), WHITE)
-    _brand_row(img, d, 1470, cfg.site_title)
+        _center(d, L["f_title"], "¿Te sirvieron?", get_font(L["f_title_size"], True), WHITE)
+        _center(d, L["f_t1"], f"Todas las ofertas están en {cfg.site_title}:", ft, MUTED)
+    _center(d, L["f_t2"], where, ft, MUTED)
+    _pill(d, L["f_cta"], L["f_cta_h"], cta, get_font(L["f_cta_size"], True), pad=70)
+    if handle:
+        _center(d, L["f_handle"], handle, get_font(L["f_share_size"], True), ACCENT)
+    fs = get_font(L["f_share_size"], True)
+    _center(d, L["f_share1"], "Guardá este carrusel y compartilo", fs, WHITE)
+    _center(d, L["f_share2"], "con quien esté buscando ofertas", fs, WHITE)
+    _brand_row(img, d, L["f_brand"], cfg.site_title)
     if any_affiliate:
-        _center(d, 1600, "Contiene enlaces de afiliado", get_font(36), MUTED)
+        _center(d, L["f_aff"], "Contiene enlaces de afiliado", get_font(36), MUTED)
     if demo:
-        _demo_mark(d)
+        _demo_mark(d, H)
     return img
 
 
-def build_caption(picked: list, cfg: Config, now: dt.datetime, demo=False, theme=None) -> str:
+def variant_texts(cfg: Config, fmt: str) -> dict:
+    """Textos de llamada a la acción según la red: TikTok manda a Instagram; Instagram, a la bio."""
+    handle = cfg.instagram_user
+    if fmt == "tiktok":
+        return {"cta": cfg.tiktok_cta, "final_cta": "BUSCAME EN INSTAGRAM", "where": "el link está en mi Instagram",
+                "handle": handle,
+                "caption": f"en {cfg.site_title}: el link está en mi Instagram{(' ' + handle) if handle else ''} 👆"}
+    return {"cta": cfg.instagram_cta, "final_cta": "VER TODAS EN MI BIO", "where": "el link de mi bio", "handle": "",
+            "caption": f"en {cfg.site_title}: link en mi bio 👆"}
+
+
+def build_caption(picked: list, cfg: Config, now: dt.datetime, demo=False, theme=None, fmt="instagram") -> str:
     lines = []
     if demo:
         lines.append("[DEMO — contenido ficticio de prueba]")
@@ -2042,7 +2092,7 @@ def build_caption(picked: list, cfg: Config, now: dt.datetime, demo=False, theme
         t = t if len(t) <= 60 else t[:57].rstrip() + "…"
         lines.append(f"{i}. {t} — {int(round(o['discount']))}% OFF")
     lines.append("")
-    lines.append(f"Todas las ofertas, con su precio actualizado, en {cfg.site_title}: link en mi bio 👆")
+    lines.append("Todas las ofertas, con su precio actualizado, " + variant_texts(cfg, fmt)["caption"])
     lines.append("Los precios pueden cambiar: revisalos antes de comprar.")
     if any(o.get("is_affiliate") for o in picked):
         lines.append("Contiene enlaces de afiliado: si comprás desde ahí puedo recibir una comisión, sin costo extra para vos.")
@@ -2124,11 +2174,13 @@ def updated_seen(seen: dict, picked: list, cfg: Config, now: dt.datetime) -> dic
 
 
 def _clear_carousel_output(paths: Paths):
-    if paths.carousel_images.exists():
-        for f in paths.carousel_images.glob("*.png"):
+    for folder in (paths.carousel_images, paths.ig_images, paths.carousel / "images"):
+        if folder.exists():
+            for f in folder.glob("*.png"):
+                f.unlink()
+    for f in (paths.caption, paths.ig_caption, paths.carousel / "caption.txt"):
+        if f.exists():
             f.unlink()
-    if paths.caption.exists():
-        paths.caption.unlink()
 
 
 def pick_theme(candidates: list, cfg: Config, now: dt.datetime) -> dict | None:
@@ -2197,32 +2249,43 @@ def generate_carousel(paths: Paths, cfg: Config, offers: list, now: dt.datetime,
     tmp = Path(tempfile.mkdtemp(dir=paths.carousel, prefix=".tmp_"))
     try:
         total = len(picked)
-        slides = [("01_portada.png", render_cover(total, now, cfg, photos, demo, theme))]
-        for i, (o, ph) in enumerate(zip(picked, photos), 1):
-            slides.append((f"{i + 1:02d}_oferta.png", render_product(o, ph, i, total, cfg, demo, theme)))
-        slides.append((f"{total + 2:02d}_final.png", render_final(cfg, any(o.get("is_affiliate") for o in picked), demo, theme)))
-        for name, im in slides:
-            im.save(tmp / name, optimize=True)
-        files = sorted(tmp.glob("*.png"))
-        if len(files) != total + 2:
-            raise RuntimeError(f"se esperaban {total + 2} imágenes y hay {len(files)}")
-        for f in files:
-            with Image.open(f) as im:
-                if im.size != (SLIDE_W, SLIDE_H):
-                    raise RuntimeError(f"{f.name} mide {im.size}, se esperaba {(SLIDE_W, SLIDE_H)}")
-        (tmp / "caption.txt").write_text(build_caption(picked, cfg, now, demo, theme), encoding="utf-8")
+        any_aff = any(o.get("is_affiliate") for o in picked)
+        outputs = {"tiktok": (paths.carousel_images, paths.caption), "instagram": (paths.ig_images, paths.ig_caption)}
+        for fmt, (W, H) in FORMATS.items():
+            vt = variant_texts(cfg, fmt)
+            out = tmp / fmt
+            out.mkdir()
+            slides = [("01_portada.png", render_cover(total, now, cfg, photos, demo, theme, H=H))]
+            for i, (o, ph) in enumerate(zip(picked, photos), 1):
+                slides.append((f"{i + 1:02d}_oferta.png",
+                               render_product(o, ph, i, total, cfg, demo, theme, H=H, cta=vt["cta"])))
+            slides.append((f"{total + 2:02d}_final.png",
+                           render_final(cfg, any_aff, demo, theme, H=H, cta=vt["final_cta"], where=vt["where"],
+                                        handle=vt["handle"])))
+            for name, im in slides:
+                im.save(out / name, optimize=True)
+            files = sorted(out.glob("*.png"))
+            if len(files) != total + 2:
+                raise RuntimeError(f"{fmt}: se esperaban {total + 2} imágenes y hay {len(files)}")
+            for f in files:
+                with Image.open(f) as im:
+                    if im.size != (W, H):
+                        raise RuntimeError(f"{fmt}/{f.name} mide {im.size}, se esperaba {(W, H)}")
+            (out / "caption.txt").write_text(build_caption(picked, cfg, now, demo, theme, fmt), encoding="utf-8")
         # Todo verificado: publicar archivos y recién después actualizar seen.json
         _clear_carousel_output(paths)
-        paths.carousel_images.mkdir(parents=True, exist_ok=True)
-        for f in files:
-            os.replace(f, paths.carousel_images / f.name)
-        os.replace(tmp / "caption.txt", paths.caption)
+        for fmt, (img_dir, cap) in outputs.items():
+            img_dir.mkdir(parents=True, exist_ok=True)
+            for f in sorted((tmp / fmt).glob("*.png")):
+                os.replace(f, img_dir / f.name)
+            os.replace(tmp / fmt / "caption.txt", cap)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     write_json(seen_path, updated_seen(seen, picked, cfg, now))
     status.update(generated=True, images=total + 2)
     write_json(paths.carousel_status, status)
-    log.info("Carrusel generado: %d imágenes en %s", total + 2, paths.carousel_images)
+    log.info("Carrusel generado: %d imágenes para TikTok (%s) y %d para Instagram (%s)",
+             total + 2, paths.carousel_images, total + 2, paths.ig_images)
     return True
 
 

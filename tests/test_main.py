@@ -280,12 +280,27 @@ class TestCarrusel(TempRoot):
         for f in files:
             with Image.open(f) as im:
                 self.assertEqual(im.size, (1080, 1920))
-        caption = self.paths.caption.read_text(encoding="utf-8")
+        ig = sorted(self.paths.ig_images.glob("*.png"))
+        self.assertEqual([f.name for f in ig], [f.name for f in files])  # mismas placas en las dos redes
+        for f in ig:
+            with Image.open(f) as im:
+                self.assertEqual(im.size, (1080, 1350))
+        tk = self.paths.caption.read_text(encoding="utf-8")
+        self.assertIn("link está en mi Instagram", tk)
+        self.assertNotIn("link en mi bio", tk)
+        caption = self.paths.ig_caption.read_text(encoding="utf-8")
         self.assertIn("link en mi bio", caption)
         self.assertIn("#ofertas", caption)
         self.assertNotIn("http", caption)
         self.assertLessEqual(caption.count("#"), 8)
         self.assertEqual(len(json.loads(self.paths.seen.read_text(encoding="utf-8"))["entries"]), 5)
+
+    def test_usuario_instagram_en_tiktok(self):
+        c = m.load_config({"INSTAGRAM_USER": "zuplia.ofertas"})
+        self.assertEqual(c.instagram_user, "@zuplia.ofertas")
+        self.assertTrue(self.run_carousel(self.offers(5), c=c))
+        self.assertIn("@zuplia.ofertas", self.paths.caption.read_text(encoding="utf-8"))
+        self.assertNotIn("@zuplia.ofertas", self.paths.ig_caption.read_text(encoding="utf-8"))
 
     def test_tres_ofertas(self):
         self.assertTrue(self.run_carousel(self.offers(3)))
@@ -384,6 +399,8 @@ class TestDemoSinInternet(TempRoot):
         self.assertEqual(len({o["id"] for o in data["offers"]}), 49)
         self.assertEqual(len(list(self.paths.carousel_images.glob("*.png"))), 7)
         self.assertTrue(self.paths.caption.exists())
+        self.assertEqual(len(list(self.paths.ig_images.glob("*.png"))), 7)
+        self.assertTrue(self.paths.ig_caption.exists())
         self.assertTrue(self.paths.seen_demo.exists())
         self.assertFalse(self.paths.seen.exists())  # el demo nunca toca el seen.json real
         self.assertTrue(all(o["title"].startswith("[DEMO]") for o in data["offers"]))
