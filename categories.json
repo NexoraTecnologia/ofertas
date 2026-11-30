@@ -1,0 +1,25 @@
+{
+  "_ayuda": "Categorías de Zuplia. Para sumar una nueva, copiá un bloque y cambiá key/label/icon. 'priority' es una prioridad EDITORIAL de 0 a 1 (no es la comisión). 'group' agrupa categorías para topes de participación (CATEGORY_MAX_SHARE). 'aliases' acepta nombres viejos o alternativos en products.csv y QUERIES.",
+  "categories": [
+    {"key": "moda", "label": "Moda y ropa", "icon": "👕", "priority": 1.0, "hashtag": "#moda", "aliases": ["indumentaria", "ropa", "accesorios"]},
+    {"key": "calzado", "label": "Calzado y zapatillas", "icon": "👟", "priority": 1.0, "hashtag": "#zapatillas", "aliases": ["zapatillas"]},
+    {"key": "belleza", "label": "Belleza y cuidado personal", "icon": "🧴", "priority": 0.95, "hashtag": "#belleza", "aliases": ["cuidado-personal"]},
+    {"key": "perfumes", "label": "Perfumes y cosmética", "icon": "🌸", "priority": 0.95, "hashtag": "#perfumes", "aliases": ["cosmetica"]},
+    {"key": "hogar", "label": "Hogar y muebles", "icon": "🛋️", "priority": 0.9, "hashtag": "#hogar", "aliases": ["muebles"]},
+    {"key": "decoracion", "label": "Decoración", "icon": "🪴", "priority": 0.85, "hashtag": "#deco", "aliases": ["deco"]},
+    {"key": "electrodomesticos", "label": "Electrodomésticos", "icon": "🍳", "priority": 0.85, "hashtag": "#electrodomesticos", "aliases": []},
+    {"key": "supermercado", "label": "Supermercado y alimentos", "icon": "🛒", "priority": 0.85, "hashtag": "#supermercado", "aliases": ["consumo", "alimentos", "limpieza"]},
+    {"key": "deportes", "label": "Deportes y fitness", "icon": "🏃", "priority": 0.85, "hashtag": "#fitness", "aliases": ["fitness"]},
+    {"key": "bebes", "label": "Bebés y niños", "icon": "🍼", "priority": 0.8, "hashtag": "#bebes", "aliases": ["ninos"]},
+    {"key": "juguetes", "label": "Juguetes", "icon": "🧸", "priority": 0.8, "hashtag": "#juguetes", "aliases": []},
+    {"key": "mascotas", "label": "Mascotas", "icon": "🐾", "priority": 0.8, "hashtag": "#mascotas", "aliases": []},
+    {"key": "herramientas", "label": "Herramientas y construcción", "icon": "🛠️", "priority": 0.75, "hashtag": "#herramientas", "aliases": ["construccion"]},
+    {"key": "cotidiano", "label": "Uso cotidiano", "icon": "☕", "priority": 0.75, "hashtag": "#ahorro", "aliases": []},
+    {"key": "autos", "label": "Automotores y accesorios", "icon": "🚗", "priority": 0.7, "hashtag": "#autos", "aliases": ["automotores"]},
+    {"key": "libreria", "label": "Librería y oficina", "icon": "📚", "priority": 0.7, "hashtag": "#libreria", "aliases": ["oficina"]},
+    {"key": "tecnologia", "label": "Tecnología y electrónica", "icon": "🎧", "priority": 0.55, "hashtag": "#tecnologia", "group": "tecno", "aliases": ["electronica"]},
+    {"key": "celulares", "label": "Celulares y accesorios", "icon": "📱", "priority": 0.55, "hashtag": "#celulares", "group": "tecno", "aliases": []},
+    {"key": "computacion", "label": "Computación y gaming", "icon": "🎮", "priority": 0.5, "hashtag": "#gaming", "group": "tecno", "aliases": ["gaming"]},
+    {"key": "otros", "label": "Otras categorías", "icon": "✨", "priority": 0.4, "hashtag": "", "aliases": []}
+  ]
+}

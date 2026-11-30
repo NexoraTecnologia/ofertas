@@ -25,6 +25,8 @@ jobs:
     env:
       SITE_TITLE: ${{ vars.SITE_TITLE }}
       SITE_URL: ${{ vars.SITE_URL }}
+      SITE_TAGLINE: ${{ vars.SITE_TAGLINE }}
+      CAROUSEL_MAX_PER_CATEGORY: ${{ vars.CAROUSEL_MAX_PER_CATEGORY }}
       MIN_DISCOUNT: ${{ vars.MIN_DISCOUNT }}
       MAX_DISCOUNT: ${{ vars.MAX_DISCOUNT }}
       QUERIES: ${{ vars.QUERIES }}

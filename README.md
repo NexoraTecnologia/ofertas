@@ -1,4 +1,8 @@
-# Ofertas del Día — automatizador de ofertas de Mercado Libre Argentina
+# Zuplia — el radar de ofertas (Mercado Libre Argentina)
+
+Zuplia es una **plataforma multicategoría de descubrimiento de ofertas**: moda, belleza, hogar, electrodomésticos,
+herramientas, supermercado, mascotas, juguetes, tecnología y más. No es una tienda: cada oferta lleva a la
+publicación de Mercado Libre, donde se hace la compra.
 
 Sistema gratuito que selecciona ofertas con **descuento real verificado**, publica una web de ofertas en
 GitHub Pages y genera un **carrusel diario para TikTok** (imágenes 1080×1920 + texto del posteo).
@@ -121,7 +125,7 @@ Para ver la web con imágenes, serví la carpeta `docs`:
 python -m http.server 8765 --directory docs
 ```
 
-y abrí <http://localhost:8765>. Probá el botón de tema claro/oscuro y los filtros por categoría.
+y abrí <http://localhost:8765>. Probá el buscador, los filtros por categoría y precio, el orden y el tema claro/oscuro.
 
 > Antes de publicar, ejecutá `python main.py` (modo real): reemplaza la web demo y borra las imágenes demo.
 
@@ -137,12 +141,14 @@ Abrilo con Excel, Google Sheets o el Bloc de notas (separador `;`). Una fila por
 | `title` | título del producto |
 | `price` | precio actual (`12999` o `12.999`) |
 | `original_price` | precio anterior **tachado** que muestra la publicación |
-| `category` | `indumentaria`, `belleza`, `hogar`, `consumo`, `deportes`, `accesorios`, `electronica` u `otros` |
+| `category` | una clave de `categories.json`: `moda`, `calzado`, `belleza`, `perfumes`, `hogar`, `decoracion`, `electrodomesticos`, `supermercado`, `deportes`, `bebes`, `juguetes`, `mascotas`, `herramientas`, `cotidiano`, `autos`, `libreria`, `tecnologia`, `celulares`, `computacion` u `otros` |
 | `permalink` | URL de la publicación (`https://articulo.mercadolibre.com.ar/...` o `https://www.mercadolibre.com.ar/...`) |
 | `image` | URL de la foto (clic derecho en la foto → *Copiar dirección de la imagen*; dominio `mlstatic.com`) |
 | `stock` | opcional (número) |
 | `added` | **fecha en que copiaste el precio**, formato `AAAA-MM-DD` |
 | `extreme_ok` | `si` solo si verificaste a mano un descuento mayor a 75% |
+| `seller` | opcional: vendedor o tienda oficial tal como lo muestra Mercado Libre |
+| `sold` | opcional: vendidos según Mercado Libre, como número (`+10 mil vendidos` → `10000`). Habilita la sección «Populares» |
 
 Las filas que empiezan con `#` se ignoran. Los productos con `added` de hace más de
 `MANUAL_MAX_AGE_DAYS` días (7 por defecto) se descartan para no mostrar precios viejos.
@@ -251,7 +257,7 @@ token rotado no se puede guardar y la API deja de funcionar en la ejecución sig
 marca como error.
 
 **Variables** (pestaña *Variables*, todas opcionales):
-`SITE_TITLE`, `SITE_URL`, `MIN_DISCOUNT`, `MAX_DISCOUNT`, `QUERIES`, `CATEGORY_PRIORITIES`,
+`SITE_TITLE`, `SITE_TAGLINE`, `SITE_URL`, `MIN_DISCOUNT`, `MAX_DISCOUNT`, `QUERIES`, `CATEGORY_PRIORITIES`,
 `CATEGORY_MAX_SHARE`, `AFFILIATE_ALLOWED_DOMAINS`, `MANUAL_MAX_AGE_DAYS`, `REPEAT_AFTER_DAYS`,
 `ML_API_ENABLED`. Si no las cargás, se usan los valores por defecto.
 
@@ -354,10 +360,13 @@ el caption. Si ese día no hubo suficientes ofertas nuevas, no hay Artifact y el
 
 Sin tocar código, con Variables de GitHub o con `.env`:
 
-- `QUERIES`: búsquedas para la API, agrupadas por categoría editorial:
-  `indumentaria: zapatillas, jeans; belleza: perfumes; electronica: auriculares`
-- `CATEGORY_PRIORITIES`: `indumentaria=1,belleza=0.95,hogar=0.9,consumo=0.85,deportes=0.85,accesorios=0.75,electronica=0.5`
-- `CATEGORY_MAX_SHARE`: tope por categoría en la web (`electronica=0.2` = máximo 20%).
+- **Categorías:** se definen en `categories.json` (nombre, ícono, prioridad editorial, hashtag, alias y grupo).
+  Para sumar una, copiá un bloque y cambiá `key`, `label` e `icon`: la web, los filtros y el carrusel la usan solos.
+- `QUERIES`: búsquedas para la API, agrupadas por categoría: `calzado: zapatillas; perfumes: perfumes; mascotas: collares`
+- `CATEGORY_PRIORITIES`: sobrescribe prioridades sin tocar el JSON, p. ej. `moda=1,tecnologia=0.4`
+- `CATEGORY_MAX_SHARE`: tope de participación en la web por categoría o grupo (`tecno=0.2` = como máximo 20% de
+  tecnología, celulares y computación juntos).
+- `CAROUSEL_MAX_PER_CATEGORY`: máximo de productos de una misma categoría por carrusel (2 por defecto; tecnología, 1).
 - `SCORE_WEIGHTS`: `discount=35,category=25,price=10,image=10,stock=5,popularity=5,quality=5,affiliate=5`
 - `EXCLUDE_KEYWORDS`, `PRICE_SWEET_SPOT`, `MAX_WEB_OFFERS`, `CAROUSEL_SIZE`, `CAROUSEL_MIN`,
   `REPEAT_AFTER_DAYS` (0 = nunca repetir), `SEEN_RETENTION_DAYS`, `SEEN_MAX_ENTRIES`.
@@ -444,3 +453,15 @@ No hay VPS, bases de datos, Telegram, WhatsApp ni servicios pagos.
 - **TikTok:** para poner un link clickeable en la bio, TikTok suele pedir cuenta de empresa o una
   cantidad mínima de seguidores. Revisalo en tu cuenta.
 - No se usa scraping del sitio de Mercado Libre (va contra sus términos y está bloqueado por detección de bots).
+
+## 26. Diseño de Zuplia
+
+- **Identidad:** negro carbón `#17151F`, negro profundo `#09090D`, verde lima `#B7FF3C`, violeta `#8057FF`,
+  blanco `#FFFFFF` y gris `#96939F`. Logo maestro en `assets/zuplia-logo.webp` (se copia a `docs/img/` y se usa en
+  el carrusel). El "radar" es parte de la marca; los protagonistas son las fotos reales de los productos.
+- **Portada:** buscador, categorías navegables, ofertas destacadas (de categorías distintas), mejores oportunidades,
+  populares (solo con datos de vendidos), mayores descuentos verificados, últimos hallazgos, selecciones por
+  categoría y "Explorar" con filtros por categoría y precio y orden por relevancia, precio, descuento o fecha.
+- **Tarjetas:** foto contenida (sin recortes) sobre fondo blanco, categoría, precio actual, precio anterior y
+  descuento verificados, vendedor cuando se conoce, vendidos según Mercado Libre y aviso de link afiliado.
+- **Transparencia:** no se inventan descuentos, precios históricos, stock, vendedores ni valoraciones.

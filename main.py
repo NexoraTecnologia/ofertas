@@ -91,27 +91,69 @@ def hora(d: dt.datetime) -> str:
 # Configuración (variables de entorno, opcionalmente desde .env)
 # ----------------------------------------------------------------------------
 
-# clave editorial -> (etiqueta visible, prioridad editorial por defecto 0..1)
-# OJO: la prioridad es una decisión EDITORIAL/comercial, no el porcentaje de comisión.
-CATEGORIES = {
-    "indumentaria": ("Indumentaria", 1.00),
-    "belleza": ("Belleza", 0.95),
-    "hogar": ("Hogar", 0.90),
-    "consumo": ("Consumo masivo", 0.85),
-    "deportes": ("Deportes", 0.85),
-    "accesorios": ("Accesorios", 0.75),
-    "electronica": ("Electrónica", 0.50),
-    "otros": ("Otros", 0.40),
-}
+# Las categorías se definen en categories.json (se pueden sumar sin tocar código).
+# OJO: 'priority' es una decisión EDITORIAL/comercial, no el porcentaje de comisión.
+_FALLBACK_CATEGORIES = [{"key": "otros", "label": "Otras categorías", "icon": "✨", "priority": 0.4, "hashtag": ""}]
+
+
+def load_categories(path: Path) -> list:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cats = data["categories"]
+        keys = [c["key"] for c in cats]
+        if len(keys) != len(set(keys)) or "otros" not in keys:
+            raise ValueError("claves duplicadas o falta 'otros'")
+        for c in cats:
+            if not re.fullmatch(r"[a-z0-9-]+", c["key"]) or not c.get("label"):
+                raise ValueError(f"categoría inválida: {c}")
+            c.setdefault("icon", "")
+            c.setdefault("priority", 0.5)
+            c.setdefault("hashtag", "")
+            c.setdefault("aliases", [])
+            c.setdefault("group", "")
+        return cats
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        logging.getLogger("ofertas").error("categories.json inválido (%s): se usa solo 'otros'", e)
+        return list(_FALLBACK_CATEGORIES)
+
+
+CATEGORY_LIST = load_categories(ROOT / "categories.json")
+CAT_META = {c["key"]: c for c in CATEGORY_LIST}
+# Compatibilidad: clave -> (etiqueta, prioridad)
+CATEGORIES = {c["key"]: (c["label"], float(c["priority"])) for c in CATEGORY_LIST}
+CATEGORY_ALIASES = {a: c["key"] for c in CATEGORY_LIST for a in c.get("aliases", [])}
+CATEGORY_GROUPS = {c.get("group") for c in CATEGORY_LIST if c.get("group")}
+
+
+def canonical_category(key) -> str | None:
+    """Devuelve la clave oficial de una categoría (acepta alias), o None si no existe."""
+    k = normalize_key(key)
+    if k in CATEGORIES:
+        return k
+    return CATEGORY_ALIASES.get(k)
+
+
+def normalize_key(s) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().strip().lower()
+    return re.sub(r"[\s_]+", "-", s)
+
+
+def category_label(key) -> str:
+    return CATEGORIES.get(key, CATEGORIES["otros"])[0]
+
 
 DEFAULT_QUERIES = (
-    "indumentaria: zapatillas, ropa deportiva, camperas, jeans; "
-    "belleza: maquillaje, skincare, perfumes; "
-    "hogar: organizadores, decoración, utensilios de cocina, herramientas de hogar; "
-    "consumo: productos de limpieza; "
+    "moda: ropa deportiva, camperas, jeans, mochilas, accesorios de moda; "
+    "calzado: zapatillas; "
+    "belleza: maquillaje, skincare; "
+    "perfumes: perfumes; "
+    "hogar: organizadores, utensilios de cocina; "
+    "decoracion: decoración; "
+    "herramientas: herramientas de hogar; "
+    "supermercado: productos de limpieza; "
     "deportes: accesorios fitness, productos para entrenamiento; "
-    "accesorios: mochilas, accesorios de moda; "
-    "electronica: auriculares, teclados, accesorios tecnológicos"
+    "tecnologia: auriculares, accesorios tecnológicos; "
+    "computacion: teclados"
 )
 
 DEFAULT_WEIGHTS = {"discount": 35, "category": 25, "price": 10, "image": 10,
@@ -144,11 +186,13 @@ class Config:
     category_max_share: dict = field(default_factory=dict)
     weights: dict = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     exclude_keywords: list = field(default_factory=list)
-    site_title: str = "Ofertas del Día"
+    site_title: str = "Zuplia"
+    site_tagline: str = "El radar de ofertas"
     site_url: str = ""
     max_web_offers: int = 40
     carousel_size: int = 5
     carousel_min: int = 3
+    carousel_max_per_category: int = 2
     repeat_after_days: int = 0      # 0 = nunca repetir
     seen_retention_days: int = 0    # 0 = conservar siempre (con tope de entradas)
     seen_max_entries: int = 5000
@@ -217,8 +261,9 @@ def parse_queries(text: str, errors: list) -> list:
             cat = cat.strip().lower()
         else:
             cat, terms = "otros", group
-        if cat not in CATEGORIES:
-            errors.append(f"QUERIES: categoría desconocida '{cat}'. Válidas: {', '.join(CATEGORIES)}")
+        cat = canonical_category(cat)
+        if cat is None:
+            errors.append(f"QUERIES: categoría desconocida '{group.split(':')[0].strip()}'. Válidas: {', '.join(CATEGORIES)}")
             continue
         for term in terms.split(","):
             term = term.strip()
@@ -226,6 +271,14 @@ def parse_queries(text: str, errors: list) -> list:
                 seen.add(term.lower())
                 out.append((term, cat))
     return out
+
+
+def _valid_cat_keys() -> set:
+    return set(CATEGORIES) | set(CATEGORY_ALIASES)
+
+
+def _canon_keys(d: dict, errors: list) -> dict:
+    return {(canonical_category(k) or k): v for k, v in d.items()}
 
 
 def load_config(env=None) -> Config:
@@ -239,17 +292,22 @@ def load_config(env=None) -> Config:
         errors.append(f"MIN_DISCOUNT ({c.min_discount}) debe ser menor que MAX_DISCOUNT ({c.max_discount})")
     c.queries = parse_queries(env.get("QUERIES") or DEFAULT_QUERIES, errors)
     c.category_priority = {k: v[1] for k, v in CATEGORIES.items()}
-    c.category_priority.update(parse_kv(env.get("CATEGORY_PRIORITIES", ""), "CATEGORY_PRIORITIES", errors, CATEGORIES))
-    c.category_max_share = parse_kv(env.get("CATEGORY_MAX_SHARE", "electronica=0.2"), "CATEGORY_MAX_SHARE", errors, CATEGORIES)
+    c.category_priority.update(_canon_keys(parse_kv(env.get("CATEGORY_PRIORITIES", ""), "CATEGORY_PRIORITIES", errors,
+                                                    _valid_cat_keys()), errors))
+    # Tope de participación por categoría o grupo (p. ej. todo lo tecnológico como máximo 20%).
+    c.category_max_share = _canon_keys(parse_kv(env.get("CATEGORY_MAX_SHARE") or "tecno=0.2", "CATEGORY_MAX_SHARE",
+                                                errors, _valid_cat_keys() | CATEGORY_GROUPS), errors)
     c.weights.update(parse_kv(env.get("SCORE_WEIGHTS", ""), "SCORE_WEIGHTS", errors, DEFAULT_WEIGHTS))
     c.exclude_keywords = [w.strip().lower() for w in (env.get("EXCLUDE_KEYWORDS") or DEFAULT_EXCLUDE).split(",") if w.strip()]
-    c.site_title = (env.get("SITE_TITLE") or "Ofertas del Día").strip()
+    c.site_title = (env.get("SITE_TITLE") or "Zuplia").strip()
+    c.site_tagline = (env.get("SITE_TAGLINE") or "El radar de ofertas").strip()
     c.site_url = (env.get("SITE_URL") or "").strip()
     if c.site_url and not c.site_url.startswith("https://"):
         errors.append("SITE_URL debe empezar con https://")
     c.max_web_offers = _num(env, "MAX_WEB_OFFERS", 40, errors, int, 1, 200)
     c.carousel_size = _num(env, "CAROUSEL_SIZE", 5, errors, int, 1, 10)
     c.carousel_min = _num(env, "CAROUSEL_MIN", 3, errors, int, 1, 10)
+    c.carousel_max_per_category = _num(env, "CAROUSEL_MAX_PER_CATEGORY", 2, errors, int, 1, 10)
     if c.carousel_min > c.carousel_size:
         errors.append("CAROUSEL_MIN no puede ser mayor que CAROUSEL_SIZE")
     c.repeat_after_days = _num(env, "REPEAT_AFTER_DAYS", 0, errors, int, 0, 3650)
@@ -558,15 +616,20 @@ def dedupe(offers: list) -> list:
 
 
 def select_with_caps(offers: list, n: int, cfg: Config) -> list:
-    """Toma las n mejores respetando el tope de participación por categoría (p.ej. electrónica)."""
+    """Toma las n mejores respetando el tope de participación por categoría o grupo (p.ej. 'tecno')."""
     counts, out = {}, []
     for o in offers:
-        share = cfg.category_max_share.get(o.get("category"))
-        if share is not None:
-            cap = max(1, math.floor(share * n))
-            if counts.get(o["category"], 0) >= cap:
-                continue
-        counts[o["category"]] = counts.get(o["category"], 0) + 1
+        cat = o.get("category")
+        keys = [cat] + ([CAT_META[cat]["group"]] if cat in CAT_META and CAT_META[cat].get("group") else [])
+        blocked = False
+        for k in keys:
+            share = cfg.category_max_share.get(k)
+            if share is not None and counts.get(k, 0) >= max(1, math.floor(share * n)):
+                blocked = True
+        if blocked:
+            continue
+        for k in keys:
+            counts[k] = counts.get(k, 0) + 1
         out.append(o)
         if len(out) >= n:
             break
@@ -576,6 +639,7 @@ def select_with_caps(offers: list, n: int, cfg: Config) -> list:
 def process_offers(raw: list, cfg: Config, affiliates: dict, demo=False) -> list:
     valid, reasons = [], {}
     for o in raw:
+        o["category"] = canonical_category(o.get("category")) or "otros"
         reason = validate_offer(o, cfg, demo=demo)
         if reason:
             key = re.sub(r"[\d.]+%", "N%", reason)
@@ -715,7 +779,7 @@ def write_affiliate_queue(path: Path, offers: list) -> int:
 # Fuente 1: curaduría manual (products.csv)
 # ----------------------------------------------------------------------------
 
-PRODUCT_FIELDS = ["id", "title", "price", "original_price", "category", "permalink", "image", "stock", "added", "extreme_ok"]
+PRODUCT_FIELDS = ["id", "title", "price", "original_price", "category", "permalink", "image", "stock", "added", "extreme_ok", "seller", "sold"]
 
 
 def manual_offers(paths: Paths, cfg: Config, today: dt.date, client=None) -> list:
@@ -742,9 +806,11 @@ def manual_offers(paths: Paths, cfg: Config, today: dt.date, client=None) -> lis
             log.info("products.csv fila %d (%s): precio cargado hace %d días (> %d), se descarta por desactualizado",
                      i, oid, age, cfg.manual_max_age_days)
             continue
-        cat = (r.get("category") or "otros").strip().lower()
-        if cat not in CATEGORIES:
-            log.warning("products.csv fila %d (%s): categoría '%s' desconocida, se usa 'otros'", i, oid, cat)
+        raw_cat = (r.get("category") or "otros").strip()
+        cat = canonical_category(raw_cat)
+        if cat is None:
+            log.warning("products.csv fila %d (%s): categoría '%s' desconocida, se usa 'otros' "
+                        "(podés agregarla en categories.json)", i, oid, raw_cat)
             cat = "otros"
         o = {
             "id": oid, "title": r.get("title") or "", "price": parse_price(r.get("price")),
@@ -753,6 +819,9 @@ def manual_offers(paths: Paths, cfg: Config, today: dt.date, client=None) -> lis
             "stock": int(r["stock"]) if (r.get("stock") or "").strip().isdigit() else None,
             "status": "active", "source": "manual",
             "extreme_ok": (r.get("extreme_ok") or "").strip().lower() in ("si", "sí", "true", "1", "x"),
+            "seller": (r.get("seller") or "").strip()[:80],
+            "sold": int(r["sold"]) if (r.get("sold") or "").strip().isdigit() else None,
+            "added": added.isoformat(),
         }
         if client is not None and (o["price"] is None or not o["title"]):
             try:
@@ -1149,20 +1218,37 @@ def make_demo_image(path: Path, name: str, cat: str) -> None:
 
 OFFER_FIELDS = ["id", "title", "image", "price", "original_price", "discount", "category", "category_label",
                 "permalink", "affiliate_url", "is_affiliate", "score", "last_updated", "source"]
+LOGO_PATH = "img/zuplia-logo.webp"
+BRAND_LOGO = ROOT / "assets" / "zuplia-logo.webp"  # logo maestro de la marca (se copia a docs/ y se usa en el carrusel)
+FAVICON_PATH = "img/favicon.png"
+
+
+def format_sold(n) -> str:
+    if not n:
+        return ""
+    n = int(n)
+    if n >= 5000:
+        return f"+{n // 1000} mil vendidos"
+    return f"+{n} vendidos"
 
 
 def offers_payload(offers: list, cfg: Config, now: dt.datetime, mode: str) -> dict:
     items = []
     for o in offers:
+        meta = CAT_META.get(o["category"], CAT_META.get("otros", {}))
         items.append({
             "id": o["id"], "title": o["title"], "image": o.get("image", ""), "price": o["price"],
             "original_price": o["original_price"], "discount": o["discount"], "category": o["category"],
-            "category_label": CATEGORIES.get(o["category"], CATEGORIES["otros"])[0], "permalink": o["permalink"],
-            "affiliate_url": o.get("affiliate_url", ""), "is_affiliate": bool(o.get("is_affiliate")),
-            "score": o["score"], "last_updated": now.isoformat(timespec="seconds"), "source": o.get("source", ""),
+            "category_label": category_label(o["category"]), "category_icon": meta.get("icon", ""),
+            "permalink": o["permalink"], "affiliate_url": o.get("affiliate_url", ""),
+            "is_affiliate": bool(o.get("is_affiliate")), "score": o["score"],
+            "store": "Mercado Libre", "seller": o.get("seller") or "", "sold": o.get("sold"),
+            "added": o.get("added") or "", "last_updated": now.isoformat(timespec="seconds"),
+            "source": o.get("source", ""),
         })
     stable = [{k: v for k, v in it.items() if k != "last_updated"} for it in items]
-    content_hash = hashlib.sha256(json.dumps([mode, cfg.site_title, stable], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+    content_hash = hashlib.sha256(json.dumps([mode, cfg.site_title, cfg.site_tagline, WEB_VERSION, stable],
+                                             sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
     return {
         "site_title": cfg.site_title, "mode": mode, "generated_at": now.isoformat(timespec="seconds"),
         "timezone": "America/Argentina/Buenos_Aires", "total": len(items),
@@ -1170,174 +1256,417 @@ def offers_payload(offers: list, cfg: Config, now: dt.datetime, mode: str) -> di
     }
 
 
-LOGO_SVG = ('<svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect x="2" y="2" width="36" height="36" '
-            'rx="10" fill="var(--accent)"/><circle cx="14" cy="14" r="4" fill="#fff"/><circle cx="26" cy="26" r="4" '
-            'fill="#fff"/><path d="M27 11 13 29" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>')
+WEB_VERSION = "zuplia-6"  # cambiarlo fuerza a regenerar la web aunque las ofertas no cambien
 
 CSS = """
-:root{--accent:#ff5a36;--accent-ink:#fff;--bg:#f6f7fb;--surface:#fff;--ink:#0f172a;--muted:#5b6478;--line:#e3e6ee;
---ok:#0f9d6b;--ok-bg:#e3f7ee;--off-bg:#eef0f5;--shadow:0 1px 2px rgba(15,23,42,.06),0 4px 14px rgba(15,23,42,.06);
---price:#0f172a;color-scheme:light}
-[data-theme=dark]{--bg:#0b1020;--surface:#141a2e;--ink:#eef1f8;--muted:#9aa4bd;--line:#252d47;--ok:#34d399;
---ok-bg:#10322a;--off-bg:#1e2540;--shadow:0 1px 2px rgba(0,0,0,.4);--price:#fff;color-scheme:dark}
-*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+:root{--bg:#09090D;--surface:#17151F;--surface-2:#201D2B;--ink:#FFFFFF;--muted:#96939F;--line:#2A2638;
+--lime:#B7FF3C;--violet:#8057FF;--on-lime:#09090D;--accent-text:#B7FF3C;--shadow:0 12px 32px rgba(0,0,0,.35);
+--head:rgba(9,9,13,.82);color-scheme:dark}
+[data-theme=light]{--bg:#F5F4F8;--surface:#FFFFFF;--surface-2:#EEEBF5;--ink:#17151F;--muted:#5E5A6B;--line:#E2DEEB;
+--accent-text:#8057FF;--shadow:0 8px 24px rgba(23,21,31,.08);--head:rgba(245,244,248,.86);color-scheme:light}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);
 color:var(--ink);line-height:1.45}
-a{color:inherit}
-.wrap{max-width:1180px;margin:0 auto;padding:0 16px}
-header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);
-border-bottom:1px solid var(--line)}
-.bar{display:flex;align-items:center;gap:12px;height:64px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.15rem;letter-spacing:-.01em;text-decoration:none}
+a{color:inherit}img{display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:0 16px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:focus-visible{outline:3px solid var(--violet);outline-offset:2px}
+/* Encabezado */
+header.top{position:sticky;top:0;z-index:20;background:var(--head);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:900;font-size:1.3rem;letter-spacing:-.02em}
+.brand img{width:40px;height:40px;border-radius:50%}
+.brand small{display:block;font-size:.7rem;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.search{order:3;flex:1 1 100%;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);
+border-radius:999px;padding:0 14px;height:44px}
+.search:focus-within{border-color:var(--violet)}
+.search input{flex:1;min-width:0;background:none;border:0;color:var(--ink);font:inherit;font-size:.95rem;outline:none}
+.search svg{flex:none;color:var(--muted)}
 .spacer{flex:1}
 .theme{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;height:40px;
-padding:0 14px;font:inherit;font-size:.9rem;cursor:pointer;display:flex;align-items:center;gap:6px}
-.theme:focus-visible,.cta:focus-visible,.chip:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.hero{padding:28px 0 8px}
-.hero h1{font-size:clamp(1.6rem,4.6vw,2.5rem);line-height:1.1;margin:0 0 8px;letter-spacing:-.02em}
-.meta{color:var(--muted);font-size:.95rem;margin:0}
-.meta b{color:var(--ink)}
-.notice{margin:16px 0 0;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);
-font-size:.9rem;color:var(--muted)}
-.notice strong{color:var(--ink)}
-.demo{background:#fff4d6;border-color:#f3d27a;color:#6b4e00}
-[data-theme=dark] .demo{background:#3a2f0b;border-color:#6b5512;color:#f7e3a1}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:18px 0 6px;scrollbar-width:none}
-.chip{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;
-padding:8px 14px;font:inherit;font-size:.88rem;cursor:pointer}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.grid{list-style:none;margin:12px 0 40px;padding:0;display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+padding:0 14px;font:inherit;font-size:.85rem;cursor:pointer}
+@media(min-width:860px){.search{order:0;flex:0 1 460px;margin-left:12px}}
+@media(max-width:859px){header.top{position:static}}
+/* Categorías */
+.cats{display:flex;gap:8px;overflow-x:auto;padding:10px 0 12px;scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.chip{flex:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);
+border-radius:999px;padding:7px 12px;font:inherit;font-size:.85rem;cursor:pointer;white-space:nowrap}
+.chip b{font-weight:600;color:var(--muted);font-size:.75rem}
+.chip[aria-pressed=true]{background:var(--lime);color:var(--on-lime);border-color:var(--lime)}
+.chip[aria-pressed=true] b{color:var(--on-lime)}
+/* Hero */
+.hero{position:relative;padding-top:28px;padding-bottom:8px;display:grid;gap:24px;align-items:center}
+@media(min-width:900px){.hero{grid-template-columns:1.15fr .85fr;padding-top:40px;padding-bottom:16px}}
+.kicker{display:inline-flex;align-items:center;gap:8px;font-size:.8rem;font-weight:700;color:var(--accent-text);
+text-transform:uppercase;letter-spacing:.08em}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 4px rgba(183,255,60,.18)}
+.hero h1{font-size:clamp(1.9rem,5.2vw,3.2rem);line-height:1.04;letter-spacing:-.03em;margin:12px 0 12px;font-weight:900}
+.hero h1 em{font-style:normal;color:var(--accent-text)}
+.lead{color:var(--muted);font-size:1.02rem;max-width:56ch;margin:0}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 0;padding:0;list-style:none}
+.stats li{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 14px;font-size:.85rem;color:var(--muted)}
+.stats b{display:block;font-size:1.25rem;color:var(--ink);font-weight:800}
+.radar{position:relative;width:min(100%,380px);aspect-ratio:1;margin:0 auto;border-radius:50%;
+background:repeating-radial-gradient(circle,transparent 0 22%,rgba(128,87,255,.45) 22.3% 22.7%),
+radial-gradient(circle,rgba(128,87,255,.16),transparent 70%);border:2px solid rgba(128,87,255,.6);overflow:hidden}
+.radar::before,.radar::after{content:"";position:absolute;background:rgba(128,87,255,.35)}
+.radar::before{left:50%;top:0;bottom:0;width:1px}.radar::after{top:50%;left:0;right:0;height:1px}
+.sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(183,255,60,.32),transparent 22%);
+animation:spin 7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sweep{animation:none}}
+.blip{position:absolute;width:28%;aspect-ratio:1;border-radius:50%;background:#fff;border:3px solid var(--lime);
+box-shadow:0 0 0 6px rgba(183,255,60,.14);overflow:hidden;transform:translate(-50%,-50%)}
+.blip img{width:100%;height:100%;object-fit:contain;padding:10%}
+.blip span{position:absolute;bottom:6%;left:50%;transform:translateX(-50%);background:var(--lime);color:var(--on-lime);
+font-size:.7rem;font-weight:800;border-radius:6px;padding:0 5px}
+/* Secciones */
+section.block{padding-top:26px;padding-bottom:6px;scroll-margin-top:120px}
+.head{display:flex;align-items:end;justify-content:space-between;gap:12px;margin-bottom:12px}
+.head h2{margin:0;font-size:1.35rem;letter-spacing:-.02em;font-weight:800}
+.head p{margin:2px 0 0;color:var(--muted);font-size:.88rem}
+.more{color:var(--accent-text);font-size:.88rem;font-weight:700;text-decoration:none;white-space:nowrap}
+.featured{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:640px){.featured{grid-template-columns:repeat(3,1fr)}}
+.rail{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(172px,46%);gap:12px;overflow-x:auto;
+scroll-snap-type:x mandatory;padding:2px 2px 12px;margin:0;list-style:none}
+@media(min-width:720px){.rail{grid-auto-columns:minmax(216px,23%)}}
+.rail>li{scroll-snap-align:start}
+.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.tile{display:flex;flex-direction:column;gap:8px;text-align:left;background:var(--surface);border:1px solid var(--line);
+border-radius:18px;padding:12px;color:var(--ink);font:inherit;cursor:pointer}
+.tile:hover{border-color:var(--violet)}
+.tile strong{font-size:.95rem}.tile small{color:var(--muted)}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.thumbs img{width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:10px;padding:4px}
+/* Tarjeta */
+.card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;
+flex-direction:column;height:100%;transition:border-color .15s,transform .15s}
+.card:hover{border-color:var(--violet);transform:translateY(-2px)}
+.ph{position:relative;aspect-ratio:1;background:#fff;display:grid;place-items:center}
+.ph img{width:100%;height:100%;object-fit:contain;padding:12px}
+.noimg{color:#8a879a;font-size:.85rem}
+.off{position:absolute;top:10px;left:10px;background:var(--lime);color:var(--on-lime);font-weight:900;border-radius:8px;
+padding:3px 8px;font-size:.9rem}
+.body{padding:12px 12px 14px;display:flex;flex-direction:column;gap:5px;flex:1}
+.cat{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.title{font-size:.95rem;margin:0;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+overflow:hidden;min-height:2.75em;line-height:1.38}
+.card--lg .title{font-size:1.05rem}
+.was{color:var(--muted);text-decoration:line-through;font-size:.85rem}
+.now{font-size:1.4rem;font-weight:900;letter-spacing:-.01em;line-height:1.1}
+.card--lg .now{font-size:1.7rem}
+.seller,.sold{font-size:.78rem;color:var(--muted);margin:0}
+.seller b{color:var(--ink);font-weight:600}
+.tag{align-self:flex-start;font-size:.7rem;font-weight:700;border-radius:999px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
+.tag.yes{border-color:rgba(128,87,255,.55);color:var(--accent-text)}
+.cta{margin-top:auto;display:block;text-align:center;background:var(--lime);color:var(--on-lime);text-decoration:none;
+font-weight:800;border-radius:12px;padding:11px 8px;font-size:.88rem;white-space:nowrap}
+.cta:hover{filter:brightness(1.05)}
+/* Explorar */
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:var(--surface);border:1px solid var(--line);
+border-radius:18px;padding:12px;margin-bottom:14px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:.75rem;color:var(--muted);font-weight:600}
+.field select,.field input{height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);
+font:inherit;font-size:.9rem;padding:0 10px;min-width:0}
+.field.price{flex-direction:row;gap:6px;align-items:end}
+.field.price input{width:110px}
+.count{margin-left:auto;color:var(--muted);font-size:.85rem;align-self:center}
+.reset{height:40px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--ink);font:inherit;
+font-size:.85rem;padding:0 12px;cursor:pointer}
+.grid{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:720px){.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}
 @media(min-width:1040px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-width:350px){.grid{grid-template-columns:1fr}}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;
-flex-direction:column;box-shadow:var(--shadow)}
-.ph{position:relative;aspect-ratio:1;background:#fff;display:flex;align-items:center;justify-content:center}
-.ph img{width:100%;height:100%;object-fit:contain;padding:10px}
-.noimg{color:#8a93a8;font-size:.85rem}
-.off{position:absolute;top:10px;left:10px;background:var(--accent);color:var(--accent-ink);font-weight:800;
-border-radius:8px;padding:4px 8px;font-size:.9rem}
-.body{padding:12px;display:flex;flex-direction:column;gap:6px;flex:1}
-.cat{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
-.title{font-size:.95rem;margin:0;font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-overflow:hidden;min-height:2.8em}
-.was{color:var(--muted);text-decoration:line-through;font-size:.85rem}
-.now{font-size:1.35rem;font-weight:800;color:var(--price);letter-spacing:-.01em;line-height:1.1}
-.tag{align-self:flex-start;font-size:.72rem;font-weight:700;border-radius:999px;padding:3px 8px}
-.tag.yes{background:var(--ok-bg);color:var(--ok)}
-.tag.no{background:var(--off-bg);color:var(--muted)}
-.cta{margin-top:auto;display:block;text-align:center;background:var(--accent);color:var(--accent-ink);
-text-decoration:none;font-weight:700;border-radius:10px;padding:11px 10px}
-.cta:hover{filter:brightness(1.06)}
-.empty{padding:48px 16px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);
-border-radius:16px;margin:16px 0 40px}
-footer{border-top:1px solid var(--line);padding:24px 0 40px;color:var(--muted);font-size:.85rem}
+@media(max-width:340px){.grid{grid-template-columns:1fr}}
+.empty{padding:40px 16px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:18px}
+/* Confianza */
+.trust{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:0;padding:0;list-style:none}
+.trust li{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px}
+.trust b{display:block;margin-bottom:4px}
+.trust p{margin:0;color:var(--muted);font-size:.88rem}
+.notice{margin:14px 0 0;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface);
+font-size:.85rem;color:var(--muted)}
+.notice strong{color:var(--ink)}
+.demo{border-color:#B7FF3C;color:var(--ink)}
+footer{border-top:1px solid var(--line);margin-top:30px;padding:24px 0 40px;color:var(--muted);font-size:.85rem}
 footer p{margin:6px 0}
 """
 
-THEME_JS = ("(function(){try{var t=localStorage.getItem('theme');if(!t){t=matchMedia('(prefers-color-scheme: dark)')"
-            ".matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){}})();")
+THEME_JS = ("(function(){try{var t=localStorage.getItem('zuplia-theme')||'dark';"
+            "document.documentElement.setAttribute('data-theme',t)}catch(e){}})();")
 
-PAGE_JS = """
-(function(){var b=document.getElementById('theme');function lbl(){var d=document.documentElement.getAttribute('data-theme')==='dark';
-b.textContent=d?'☀ Claro':'☾ Oscuro';b.setAttribute('aria-label',d?'Cambiar a tema claro':'Cambiar a tema oscuro')}
-lbl();b.addEventListener('click',function(){var d=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';
-document.documentElement.setAttribute('data-theme',d);try{localStorage.setItem('theme',d)}catch(e){}lbl()});
-var chips=document.querySelectorAll('.chip'),cards=document.querySelectorAll('.grid>li');
-chips.forEach(function(c){c.addEventListener('click',function(){var f=c.getAttribute('data-f');
-chips.forEach(function(x){x.setAttribute('aria-pressed',x===c?'true':'false')});
-cards.forEach(function(li){li.hidden=!(f==='all'||li.getAttribute('data-cat')===f)})})})})();
+PAGE_JS = r"""
+(function(){
+var root=document.documentElement,tb=document.getElementById('theme');
+function lbl(){var d=root.getAttribute('data-theme')!=='light';tb.textContent=d?'☀ Claro':'☾ Oscuro';
+tb.setAttribute('aria-label',d?'Cambiar a tema claro':'Cambiar a tema oscuro')}
+lbl();tb.addEventListener('click',function(){var t=root.getAttribute('data-theme')==='light'?'dark':'light';
+root.setAttribute('data-theme',t);try{localStorage.setItem('zuplia-theme',t)}catch(e){}lbl()});
+var grid=document.getElementById('grid');if(!grid)return;
+var items=[].slice.call(grid.children),q=document.getElementById('q'),cat=document.getElementById('f-cat'),
+mn=document.getElementById('f-min'),mx=document.getElementById('f-max'),so=document.getElementById('f-sort'),
+cnt=document.getElementById('count'),none=document.getElementById('none'),ex=document.getElementById('explorar');
+function norm(s){return(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}
+function apply(){var words=norm(q.value).split(' ').filter(Boolean),c=cat.value,a=parseFloat(mn.value),b=parseFloat(mx.value),n=0;
+var vis=items.filter(function(li){var d=li.dataset,p=+d.price,ok=(!c||d.cat===c)&&(isNaN(a)||p>=a)&&(isNaN(b)||p<=b)&&
+words.every(function(w){return d.t.indexOf(w)>=0});li.hidden=!ok;if(ok)n++;return ok});
+var k=so.value,f={score:function(x,y){return y.dataset.score-x.dataset.score},disc:function(x,y){return y.dataset.disc-x.dataset.disc},
+asc:function(x,y){return x.dataset.price-y.dataset.price},desc:function(x,y){return y.dataset.price-x.dataset.price},
+recent:function(x,y){return(y.dataset.added>x.dataset.added?1:y.dataset.added<x.dataset.added?-1:y.dataset.score-x.dataset.score)}}[k];
+items.slice().sort(f).forEach(function(li){grid.appendChild(li)});
+cnt.textContent=n+(n===1?' oferta':' ofertas');none.hidden=n>0;
+[].forEach.call(document.querySelectorAll('.chip[data-f]'),function(ch){ch.setAttribute('aria-pressed',ch.dataset.f===c?'true':'false')})}
+function go(){ex.scrollIntoView({behavior:'smooth',block:'start'})}
+var tmr;q.addEventListener('input',function(){clearTimeout(tmr);tmr=setTimeout(apply,120)});
+document.getElementById('sform').addEventListener('submit',function(e){e.preventDefault();apply();go()});
+[cat,mn,mx,so].forEach(function(el){el.addEventListener('input',apply);el.addEventListener('change',apply)});
+document.getElementById('reset').addEventListener('click',function(){q.value='';cat.value='';mn.value='';mx.value='';so.value='score';apply()});
+[].forEach.call(document.querySelectorAll('[data-f]'),function(el){el.addEventListener('click',function(){
+cat.value=el.dataset.f;apply();go()})});
+apply()})();
 """
+
+SEARCH_SVG = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" '
+              'stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>')
+
+
+def _e(s) -> str:
+    return html.escape(str(s), quote=True)
+
+
+def render_card(o: dict, size: str = "") -> str:
+    url = o["affiliate_url"] if o["is_affiliate"] else o["permalink"]
+    img = (f'<img src="{_e(o["image"])}" alt="{_e(o["title"])}" width="400" height="400" loading="lazy" decoding="async">'
+           if o["image"] else '<span class="noimg">Sin imagen</span>')
+    was = (f'<span class="was"><span class="sr">Precio anterior: </span>{_e(format_ars(o["original_price"]))}</span>'
+           if o.get("original_price") else "")
+    off = f'<span class="off">-{int(round(o["discount"]))}%</span>' if o.get("discount") else ""
+    seller = (f'<p class="seller">Vendido por <b>{_e(o["seller"])}</b> · en {_e(o["store"])}</p>' if o.get("seller")
+              else f'<p class="seller">Comprás en <b>{_e(o["store"])}</b></p>')
+    sold = (f'<p class="sold">{_e(format_sold(o["sold"]))} · según {_e(o["store"])}</p>' if o.get("sold") else "")
+    tag = ('<span class="tag yes" title="Zuplia puede recibir una comisión por esta compra">Link afiliado</span>'
+           if o["is_affiliate"] else '<span class="tag" title="Este enlace no genera comisión">Sin monetizar</span>')
+    return (f'<article class="card{" card--lg" if size == "lg" else ""}">'
+            f'<div class="ph">{img}{off}</div><div class="body">'
+            f'<span class="cat">{_e(o.get("category_icon", ""))} {_e(o["category_label"])}</span>'
+            f'<h3 class="title">{_e(o["title"])}</h3>{was}'
+            f'<span class="now"><span class="sr">Precio actual: </span>{_e(format_ars(o["price"]))}</span>'
+            f'{seller}{sold}{tag}'
+            f'<a class="cta" href="{_e(url)}" target="_blank" rel="sponsored nofollow noopener noreferrer">'
+            f'Ver oferta <span aria-hidden="true">↗</span></a></div></article>')
+
+
+def plan_sections(offers: list) -> dict:
+    """Arma las secciones de la portada evitando repetir productos de más."""
+    limit = 1 if len(offers) >= 30 else 2  # cuántas veces puede aparecer un producto en destacados/rieles
+    uses = {}
+
+    def take(cands, n):
+        out = []
+        for o in cands:
+            if uses.get(o["id"], 0) < limit and o not in out:
+                out.append(o)
+                if len(out) == n:
+                    break
+        for o in out:
+            uses[o["id"]] = uses.get(o["id"], 0) + 1
+        return out
+
+    by_score = sorted(offers, key=lambda o: -o["score"])
+    featured, cats = [], set()
+    for o in by_score:  # destacadas: las mejores de categorías distintas (variedad)
+        if o["category"] not in cats and o.get("image"):
+            featured.append(o)
+            cats.add(o["category"])
+        if len(featured) == 3:
+            break
+    for o in featured:
+        uses[o["id"]] = limit  # no se repiten en los rieles
+    best = take(by_score, 8)
+    with_sold = [o for o in offers if o.get("sold")]
+    popular = take(sorted(with_sold, key=lambda o: (-o["sold"], -o["score"])), 8) if len(with_sold) >= 3 else []
+    deals = take(sorted(offers, key=lambda o: (-o["discount"], -o["score"])), 8)
+    dates = {o.get("added") for o in offers if o.get("added")}
+    latest = take(sorted(offers, key=lambda o: (o.get("added") or "", o["score"]), reverse=True), 8) if len(dates) > 1 else []
+    return {"featured": featured, "best": best, "popular": popular, "deals": deals, "latest": latest}
 
 
 def render_html(payload: dict, cfg: Config, now: dt.datetime) -> str:
-    e = lambda s: html.escape(str(s), quote=True)  # noqa: E731
+    e = _e
     offers = payload["offers"]
     demo = payload["mode"] == "demo"
-    n_aff = payload["monetized"]
-    cards = []
-    for o in offers:
-        url = o["affiliate_url"] if o["is_affiliate"] else o["permalink"]
-        img = (f'<img src="{e(o["image"])}" alt="{e(o["title"])}" width="400" height="400" loading="lazy" decoding="async">'
-               if o["image"] else '<span class="noimg">Sin imagen</span>')
-        tag = ('<span class="tag yes" title="Este enlace es de afiliado">Link afiliado</span>' if o["is_affiliate"]
-               else '<span class="tag no" title="Este enlace todavía no es de afiliado">Sin monetizar</span>')
-        cards.append(
-            f'<li data-cat="{e(o["category"])}"><article class="card">'
-            f'<div class="ph">{img}<span class="off">-{int(round(o["discount"]))}%</span></div>'
-            f'<div class="body"><span class="cat">{e(o["category_label"])}</span>'
-            f'<h2 class="title">{e(o["title"])}</h2>'
-            f'<span class="was"><span class="sr">Antes </span>{e(format_ars(o["original_price"]))}</span>'
-            f'<span class="now">{e(format_ars(o["price"]))}</span>{tag}'
-            f'<a class="cta" href="{e(url)}" target="_blank" rel="sponsored nofollow noopener noreferrer">Ver oferta</a>'
-            f'</div></article></li>')
-    cats_present = []
-    for o in offers:
-        if o["category"] not in cats_present:
-            cats_present.append(o["category"])
-    chips = ['<button class="chip" data-f="all" aria-pressed="true">Todas</button>'] + [
-        f'<button class="chip" data-f="{e(c)}" aria-pressed="false">{e(CATEGORIES[c][0])}</button>'
-        for c in sorted(cats_present, key=lambda c: list(CATEGORIES).index(c))]
+    n_aff, total = payload["monetized"], len(offers)
+    title = cfg.site_title
     if n_aff == 0:
-        disclosure = ("<strong>Transparencia:</strong> por ahora ningún enlace de esta página es de afiliado. "
-                      "Cuando lo sean, lo vas a ver marcado como «Link afiliado» en cada oferta.")
+        disclosure = ("Por ahora ningún enlace de esta página es de afiliado. Cuando lo sean, vas a verlo marcado como "
+                      "«Link afiliado» en cada oferta.")
+    elif n_aff == total:
+        disclosure = (f"Los enlaces de esta página son enlaces de afiliado. Si comprás a través de ellos, {title} puede "
+                      "recibir una comisión, sin costo adicional para vos.")
     else:
-        disclosure = ("<strong>Aviso de afiliado:</strong> algunos enlaces de esta página son enlaces de afiliado "
-                      f"({n_aff} de {len(offers)}, marcados como «Link afiliado»). Si comprás a través de ellos, "
-                      "podemos recibir una comisión sin costo adicional para vos.")
-    updated = f"{fecha_larga(now)}, {hora(now)} h (hora de Argentina)"
-    demo_box = ('<p class="notice demo"><strong>MODO DEMO:</strong> todos los productos, precios e imágenes son '
-                'ficticios. No son ofertas reales.</p>' if demo else "")
-    body = (f'<ul class="grid">{"".join(cards)}</ul>' if offers else
-            '<div class="empty"><p><strong>Todavía no hay ofertas confirmadas.</strong></p>'
-            '<p>Solo publicamos ofertas con descuento verificable. Volvé a pasar más tarde.</p></div>')
+        disclosure = (f"Algunos enlaces de esta página son de afiliado ({n_aff} de {total}, marcados como «Link afiliado»). "
+                      f"Si comprás a través de ellos, {title} puede recibir una comisión, sin costo adicional para vos.")
+    updated = f"{fecha_larga(now)}, {hora(now)} h"
+    short_updated = f"{now.day}/{now.month} {hora(now)}"
+    cats_present = []
+    for c in CATEGORY_LIST:
+        k = c["key"]
+        items = [o for o in offers if o["category"] == k]
+        if items:
+            cats_present.append((c, items))
+    secs = plan_sections(offers) if offers else {}
+
+    def rail(key, heading, sub):
+        lst = secs.get(key) or []
+        if len(lst) < 3:
+            return ""
+        return (f'<section class="block wrap" aria-labelledby="h-{key}"><div class="head"><div>'
+                f'<h2 id="h-{key}">{e(heading)}</h2><p>{e(sub)}</p></div>'
+                f'<a class="more" href="#explorar">Ver todas →</a></div>'
+                f'<ul class="rail">{"".join(f"<li>{render_card(o)}</li>" for o in lst)}</ul></section>')
+
+    blips = ""
+    for o, (x, y) in zip(secs.get("featured", []), [(32, 30), (72, 46), (40, 74)]):
+        blips += (f'<div class="blip" style="left:{x}%;top:{y}%"><img src="{e(o["image"])}" alt="" loading="lazy">'
+                  f'<span>-{int(round(o["discount"]))}%</span></div>')
+    max_disc = max((o["discount"] for o in offers), default=0)
+    hero = (f'<section class="hero wrap"><div>'
+            f'<span class="kicker"><span class="dot"></span>Radar activo · {e(short_updated)} h (Argentina)</span>'
+            f'<h1>Oportunidades reales en <em>todo tipo</em> de productos</h1>'
+            f'<p class="lead">{e(title)} rastrea ofertas de Mercado Libre Argentina y solo muestra descuentos verificados: '
+            f'el precio anterior tiene que existir y ser mayor al actual. La compra se hace en Mercado Libre.</p>'
+            f'<ul class="stats"><li><b>{total}</b>ofertas verificadas</li><li><b>{len(cats_present)}</b>categorías</li>'
+            f'<li><b>{int(round(max_disc))}%</b>descuento máximo</li></ul></div>'
+            f'<div class="radar" aria-hidden="true"><div class="sweep"></div>{blips}</div></section>')
+    featured = ""
+    if secs.get("featured"):
+        featured = (f'<section class="block wrap" aria-labelledby="h-dest"><div class="head"><div>'
+                    f'<h2 id="h-dest">Ofertas destacadas</h2><p>Lo mejor del radar, de categorías distintas.</p></div></div>'
+                    f'<div class="featured">{"".join(render_card(o, "lg") for o in secs["featured"])}</div></section>')
+    tiles = ""
+    if cats_present:
+        t = []
+        for c, items in cats_present:
+            thumbs = "".join(f'<img src="{e(o["image"])}" alt="" loading="lazy">' for o in items[:3] if o["image"])
+            t.append(f'<button class="tile" type="button" data-f="{e(c["key"])}"><strong>{e(c["icon"])} {e(c["label"])}</strong>'
+                     f'<small>{len(items)} {"oferta" if len(items) == 1 else "ofertas"}</small>'
+                     f'<span class="thumbs">{thumbs}</span></button>')
+        tiles = (f'<section class="block wrap" aria-labelledby="h-cat"><div class="head"><div>'
+                 f'<h2 id="h-cat">Selecciones por categoría</h2><p>Elegí un rubro y te mostramos sus ofertas.</p></div></div>'
+                 f'<div class="tiles">{"".join(t)}</div></section>')
+    chips = "".join(f'<button class="chip" type="button" data-f="{e(c["key"])}" aria-pressed="false">{e(c["icon"])} '
+                    f'{e(c["label"])} <b>{len(items)}</b></button>' for c, items in cats_present)
+    chips = (f'<nav class="cats wrap" aria-label="Categorías"><button class="chip" type="button" data-f="" '
+             f'aria-pressed="true">Todas <b>{total}</b></button>{chips}</nav>') if offers else ""
+    options = "".join(f'<option value="{e(c["key"])}">{e(c["label"])} ({len(items)})</option>' for c, items in cats_present)
+    grid_items = []
+    for o in offers:
+        t = normalize_text(f'{o["title"]} {o["category_label"]} {o.get("seller", "")}')
+        grid_items.append(f'<li data-cat="{e(o["category"])}" data-price="{o["price"]:.2f}" data-disc="{o["discount"]}" '
+                          f'data-score="{o["score"]}" data-added="{e(o.get("added", ""))}" data-t="{e(t)}">'
+                          f'{render_card(o)}</li>')
+    if offers:
+        explore = (f'<section class="block wrap" id="explorar" aria-labelledby="h-exp"><div class="head"><div>'
+                   f'<h2 id="h-exp">Explorar todas las ofertas</h2><p>Filtrá por categoría y precio, u ordená a tu gusto.</p>'
+                   f'</div></div><div class="toolbar">'
+                   f'<label class="field">Categoría<select id="f-cat"><option value="">Todas</option>{options}</select></label>'
+                   f'<div class="field price"><label class="field">Precio desde<input id="f-min" type="number" min="0" '
+                   f'inputmode="numeric" placeholder="$ mín."></label><label class="field">hasta<input id="f-max" '
+                   f'type="number" min="0" inputmode="numeric" placeholder="$ máx."></label></div>'
+                   f'<label class="field">Ordenar por<select id="f-sort"><option value="score">Relevancia</option>'
+                   f'<option value="disc">Mayor descuento verificado</option><option value="asc">Menor precio</option>'
+                   f'<option value="desc">Mayor precio</option><option value="recent">Más recientes</option></select></label>'
+                   f'<button class="reset" id="reset" type="button">Limpiar</button>'
+                   f'<span class="count" id="count" aria-live="polite">{total} ofertas</span></div>'
+                   f'<ul class="grid" id="grid">{"".join(grid_items)}</ul>'
+                   f'<p class="empty" id="none" hidden>No encontramos ofertas con esos filtros. Probá con otra búsqueda.</p>'
+                   f'</section>')
+    else:
+        explore = ('<section class="block wrap"><div class="empty"><p><strong>Todavía no hay ofertas confirmadas.</strong></p>'
+                   '<p>Solo publicamos ofertas con descuento verificable. Volvé a pasar más tarde.</p></div></section>')
+    demo_box = ('<p class="notice demo"><strong>MODO DEMO:</strong> todos los productos, precios e imágenes son ficticios. '
+                'No son ofertas reales.</p>' if demo else "")
+    trust = (f'<section class="block wrap" aria-labelledby="h-trust"><div class="head"><div><h2 id="h-trust">Cómo funciona '
+             f'{e(title)}</h2></div></div><ul class="trust">'
+             f'<li><b>Descuentos verificados</b><p>Calculamos el descuento comparando el precio actual con el precio anterior '
+             f'informado. Si no hay precio anterior, no es oferta para nosotros.</p></li>'
+             f'<li><b>Comprás en Mercado Libre</b><p>{e(title)} no vende productos: cada botón te lleva a la publicación, '
+             f'donde se hace la compra, el pago y el envío.</p></li>'
+             f'<li><b>Precios que cambian</b><p>Precios, descuentos y stock pueden cambiar en cualquier momento. '
+             f'Verificá siempre en la publicación antes de comprar.</p></li>'
+             f'<li><b>Enlaces de afiliado</b><p>{e(disclosure)}</p></li></ul></section>')
     canonical = f'<link rel="canonical" href="{e(cfg.site_url)}">' if cfg.site_url else ""
     og_url = f'<meta property="og:url" content="{e(cfg.site_url)}">' if cfg.site_url else ""
-    desc = f"Las mejores ofertas del día con descuento real verificado. Actualizado el {fecha_larga(now)}."
+    og_img = (f'<meta property="og:image" content="{e(cfg.site_url.rstrip("/") + "/" + LOGO_PATH)}">' if cfg.site_url else "")
+    desc = (f"{title}: {cfg.site_tagline}. Ofertas de todo tipo de productos con descuento verificado. "
+            f"Actualizado el {fecha_larga(now)}.")
     return f"""<!doctype html>
-<html lang="es-AR" data-theme="light">
+<html lang="es-AR" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(cfg.site_title)}{' — DEMO' if demo else ''}</title>
+<title>{e(title)} — {e(cfg.site_tagline)}{' (DEMO)' if demo else ''}</title>
 <meta name="description" content="{e(desc)}">
-<meta property="og:title" content="{e(cfg.site_title)}">
+<meta property="og:title" content="{e(title)} — {e(cfg.site_tagline)}">
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:type" content="website">
 {og_url}
+{og_img}
 {canonical}
-<meta name="theme-color" content="#ff5a36">
-<link rel="icon" href="data:image/svg+xml,{urllib.parse.quote(LOGO_SVG.replace('var(--accent)', '#ff5a36'))}">
+<meta name="theme-color" content="#09090D">
+<link rel="icon" type="image/png" href="{FAVICON_PATH}">
+<link rel="apple-touch-icon" href="{LOGO_PATH}">
 <script>{THEME_JS}</script>
-<style>{CSS}.sr{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}</style>
+<style>{CSS}</style>
 </head>
 <body>
-<header><div class="wrap bar">
-<a class="brand" href="./">{LOGO_SVG}<span>{e(cfg.site_title)}</span></a>
+<header class="top"><div class="wrap bar">
+<a class="brand" href="./"><img src="{LOGO_PATH}" alt="" width="40" height="40"><span>{e(title)}<small>{e(cfg.site_tagline)}</small></span></a>
+<form class="search" id="sform" role="search"><label class="sr" for="q">Buscar ofertas</label>{SEARCH_SVG}
+<input id="q" type="search" placeholder="Buscá zapatillas, perfumes, cafeteras…" autocomplete="off"></form>
 <span class="spacer"></span>
-<button id="theme" class="theme" type="button">☾ Oscuro</button>
-</div></header>
-<main class="wrap">
-<section class="hero">
-<h1>Ofertas de hoy con descuento real</h1>
-<p class="meta">Actualizado: <b>{e(updated)}</b> · {len(offers)} ofertas · descuentos verificados de {int(cfg.min_discount)}% o más</p>
-{demo_box}
-<p class="notice">{disclosure}</p>
-</section>
-{'<nav class="chips" aria-label="Filtrar por categoría">' + ''.join(chips) + '</nav>' if offers else ''}
-{body}
+<button id="theme" class="theme" type="button">☀ Claro</button>
+</div>{chips}</header>
+<main>
+{hero}
+<div class="wrap">{demo_box}<p class="notice"><strong>Transparencia:</strong> {e(disclosure)}</p></div>
+{featured}
+{rail("best", "Mejores oportunidades", "Ordenadas por nuestro puntaje: descuento, categoría, precio y calidad de la publicación.")}
+{rail("popular", "Populares", "Las más vendidas según los datos que muestra Mercado Libre.")}
+{rail("deals", "Mayores descuentos verificados", "Precio anterior comprobado contra el precio actual.")}
+{rail("latest", "Últimos hallazgos", "Lo más reciente que detectó el radar.")}
+{tiles}
+{explore}
+{trust}
 </main>
 <footer><div class="wrap">
-<p><strong>{e(cfg.site_title)}</strong> · Selección de ofertas de Mercado Libre Argentina.</p>
-<p>{disclosure}</p>
-<p>Precios, descuentos y stock pueden cambiar en cualquier momento: verificá siempre en la publicación antes de comprar.
-El descuento se calcula comparando el precio actual con el precio anterior informado.</p>
-<p>Sitio independiente: no está operado ni respaldado por Mercado Libre.</p>
+<p><strong>{e(title)}</strong> · {e(cfg.site_tagline)}. Selección de ofertas de Mercado Libre Argentina.</p>
+<p>{e(disclosure)}</p>
+<p>Las compras se realizan en Mercado Libre. Precios, descuentos y stock pueden cambiar sin aviso.</p>
+<p>Sitio independiente: no está operado ni respaldado por Mercado Libre. Última actualización: {e(updated)} (hora de Argentina).</p>
 </div></footer>
 <script>{PAGE_JS}</script>
 </body>
 </html>
 """
+
+
+def ensure_brand_assets(paths: Paths) -> None:
+    """Genera el favicon a partir del logo (si existe) para que la web no dependa de nada externo."""
+    logo = paths.docs / LOGO_PATH
+    fav = paths.docs / FAVICON_PATH
+    if not logo.exists():
+        return
+    if fav.exists() and fav.stat().st_mtime >= logo.stat().st_mtime:
+        return
+    from PIL import Image
+
+    with Image.open(logo) as im:
+        im = im.convert("RGBA")
+        im.thumbnail((64, 64), Image.LANCZOS)
+        fav.parent.mkdir(parents=True, exist_ok=True)
+        im.save(fav, optimize=True)
 
 
 def write_web(paths: Paths, offers: list, cfg: Config, now: dt.datetime, mode: str) -> bool:
@@ -1351,6 +1680,11 @@ def write_web(paths: Paths, offers: list, cfg: Config, now: dt.datetime, mode: s
         except (ValueError, OSError):
             pass
     paths.docs.mkdir(parents=True, exist_ok=True)
+    logo_dst = paths.docs / LOGO_PATH
+    if BRAND_LOGO.exists() and (not logo_dst.exists() or logo_dst.read_bytes() != BRAND_LOGO.read_bytes()):
+        logo_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(BRAND_LOGO, logo_dst)
+    ensure_brand_assets(paths)
     write_json(paths.offers_json, payload)
     atomic_write(paths.index_html, render_html(payload, cfg, now))
     nojekyll = paths.docs / ".nojekyll"
@@ -1396,23 +1730,27 @@ def get_font(size: int, bold=False):
     return _FONT_CACHE[key]
 
 
-BG_TOP, BG_BOTTOM = (11, 16, 32), (36, 22, 64)
-ACCENT = (255, 90, 54)
-WHITE, MUTED, MINT = (255, 255, 255), (170, 178, 200), (52, 211, 153)
+# Identidad Zuplia
+BG_TOP, BG_BOTTOM = (9, 9, 13), (23, 21, 31)      # negro profundo -> negro carbón
+ACCENT = (183, 255, 60)                            # verde lima
+VIOLET = (128, 87, 255)                            # violeta
+ON_ACCENT = (9, 9, 13)                             # texto sobre lima
+WHITE, MUTED = (255, 255, 255), (150, 147, 159)    # blanco y gris secundario
 
 
 def _background():
-    from PIL import Image
+    from PIL import Image, ImageDraw
 
     grad = Image.linear_gradient("L").resize((SLIDE_W, SLIDE_H))
-    top = Image.new("RGB", (SLIDE_W, SLIDE_H), BG_TOP)
-    bottom = Image.new("RGB", (SLIDE_W, SLIDE_H), BG_BOTTOM)
-    img = Image.composite(bottom, top, grad)
-    from PIL import ImageDraw
-
+    img = Image.composite(Image.new("RGB", (SLIDE_W, SLIDE_H), BG_BOTTOM),
+                          Image.new("RGB", (SLIDE_W, SLIDE_H), BG_TOP), grad)
     d = ImageDraw.Draw(img, "RGBA")
-    d.ellipse((620, -260, 1400, 520), fill=(255, 90, 54, 38))
-    d.ellipse((-380, 1420, 420, 2220), fill=(124, 58, 237, 40))
+    cx, cy = 980, 140  # radar de la marca, sutil, en la esquina
+    for r in (220, 380, 540, 700):
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(128, 87, 255, 38), width=3)
+    d.line((cx - 720, cy, cx + 100, cy), fill=(128, 87, 255, 30), width=2)
+    d.line((cx, cy - 100, cx, cy + 720), fill=(128, 87, 255, 30), width=2)
+    d.ellipse((-420, 1460, 380, 2260), fill=(183, 255, 60, 22))
     return img
 
 
@@ -1443,20 +1781,36 @@ def _wrap(d, text, font, max_w, max_lines):
     return lines
 
 
-def _logo(d, x, y, size):
-    d.rounded_rectangle((x, y, x + size, y + size), int(size * 0.26), fill=ACCENT)
-    r = size * 0.1
-    d.ellipse((x + size * .35 - r, y + size * .35 - r, x + size * .35 + r, y + size * .35 + r), fill=WHITE)
-    d.ellipse((x + size * .65 - r, y + size * .65 - r, x + size * .65 + r, y + size * .65 + r), fill=WHITE)
-    d.line((x + size * .68, y + size * .28, x + size * .32, y + size * .72), fill=WHITE, width=max(3, int(size * .085)))
+_LOGO_CACHE = {}
 
 
-def _brand_row(d, y, title):
-    f = get_font(46, True)
-    w = 70 + 20 + d.textlength(title, font=f)
+def _logo(img, d, x, y, size):
+    """Pega el logo de Zuplia (assets/zuplia-logo.webp) en círculo; si no está, dibuja una Z simple."""
+    from PIL import Image, ImageDraw
+
+    x, y, size = int(x), int(y), int(size)
+    if BRAND_LOGO.exists():
+        if size not in _LOGO_CACHE:
+            with Image.open(BRAND_LOGO) as lg:
+                lg = lg.convert("RGB").resize((size, size), Image.LANCZOS)
+            mask = Image.new("L", (size, size), 0)
+            ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+            _LOGO_CACHE[size] = (lg, mask)
+        lg, mask = _LOGO_CACHE[size]
+        img.paste(lg, (x, y), mask)
+        return
+    d.ellipse((x, y, x + size, y + size), fill=BG_TOP, outline=VIOLET, width=max(3, size // 20))
+    f = get_font(int(size * 0.62), True)
+    tw = d.textlength("Z", font=f)
+    d.text((x + (size - tw) / 2, y + size * 0.12), "Z", font=f, fill=ACCENT)
+
+
+def _brand_row(img, d, y, title):
+    f = get_font(50, True)
+    w = 84 + 20 + d.textlength(title, font=f)
     x = (SLIDE_W - w) / 2
-    _logo(d, x, y, 70)
-    d.text((x + 90, y + 8), title, font=f, fill=WHITE)
+    _logo(img, d, x, y, 84)
+    d.text((x + 104, y + 12), title, font=f, fill=WHITE)
 
 
 def _demo_mark(d):
@@ -1464,8 +1818,8 @@ def _demo_mark(d):
     label = "DEMO · CONTENIDO FICTICIO"
     w = d.textlength(label, font=f)
     x0, y0 = (SLIDE_W - w - 60) / 2, 1820
-    d.rounded_rectangle((x0, y0, x0 + w + 60, y0 + 60), 30, fill=(250, 204, 21))
-    d.text((x0 + 30, y0 + 9), label, font=f, fill=(15, 23, 42))
+    d.rounded_rectangle((x0, y0, x0 + w + 60, y0 + 60), 30, fill=VIOLET)
+    d.text((x0 + 30, y0 + 9), label, font=f, fill=WHITE)
 
 
 def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False):
@@ -1473,7 +1827,7 @@ def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False
 
     img = _background()
     d = ImageDraw.Draw(img)
-    _brand_row(d, 170, cfg.site_title)
+    _brand_row(img, d, 160, cfg.site_title)
     _center(d, 470, f"TOP {n}", get_font(250, True), ACCENT)
     _center(d, 760, "OFERTAS", get_font(150, True), WHITE)
     _center(d, 930, "DE HOY", get_font(150, True), WHITE)
@@ -1490,6 +1844,7 @@ def render_cover(n: int, now: dt.datetime, cfg: Config, thumbs: list, demo=False
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, size, size), 28, fill=255)
         img.paste(tile, (int(x0 + i * (size + gap)), 1290), mask)
     _center(d, 1510, "Deslizá para verlas  →", get_font(56, True), WHITE)
+    _center(d, 1610, cfg.site_tagline, get_font(40), MUTED)
     if demo:
         _demo_mark(d)
     return img
@@ -1503,12 +1858,12 @@ def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False
     fchip = get_font(40, True)
     label = f"{idx}/{total}"
     w = d.textlength(label, font=fchip)
-    d.rounded_rectangle((80, 110, 80 + w + 56, 180), 35, fill=(255, 255, 255))
-    d.text((108, 118), label, font=fchip, fill=(15, 23, 42))
-    cat = CATEGORIES.get(o["category"], CATEGORIES["otros"])[0].upper()
+    d.rounded_rectangle((80, 110, 80 + w + 56, 180), 35, fill=ACCENT)
+    d.text((108, 118), label, font=fchip, fill=ON_ACCENT)
+    cat = category_label(o["category"]).upper()
     fcat = get_font(36, True)
     cw = d.textlength(cat, font=fcat)
-    d.rounded_rectangle((SLIDE_W - 80 - cw - 56, 110, SLIDE_W - 80, 180), 35, outline=(255, 255, 255), width=3)
+    d.rounded_rectangle((SLIDE_W - 80 - cw - 56, 110, SLIDE_W - 80, 180), 35, outline=VIOLET, width=4)
     d.text((SLIDE_W - 80 - cw - 28, 121), cat, font=fcat, fill=WHITE)
     card = (80, 220, 1000, 1060)
     d.rounded_rectangle(card, 48, fill=WHITE)
@@ -1517,12 +1872,12 @@ def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False
     ph = photo.resize((max(1, int(photo.width * scale)), max(1, int(photo.height * scale))), Image.LANCZOS)
     img.paste(ph, (card[0] + (card[2] - card[0] - ph.width) // 2, card[1] + (card[3] - card[1] - ph.height) // 2))
     cx, cy, r = 880, 300, 130
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ACCENT, outline=WHITE, width=8)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ACCENT, outline=VIOLET, width=10)
     pct = f"-{int(round(o['discount']))}%"
     fb = get_font(84, True)
-    d.text((cx - d.textlength(pct, font=fb) / 2, cy - 72), pct, font=fb, fill=WHITE)
+    d.text((cx - d.textlength(pct, font=fb) / 2, cy - 72), pct, font=fb, fill=ON_ACCENT)
     fo = get_font(40, True)
-    d.text((cx - d.textlength("OFF", font=fo) / 2, cy + 22), "OFF", font=fo, fill=WHITE)
+    d.text((cx - d.textlength("OFF", font=fo) / 2, cy + 22), "OFF", font=fo, fill=ON_ACCENT)
     title = o["title"].replace("[DEMO] ", "")
     ft = get_font(60, True)
     lines = _wrap(d, title, ft, 900, 2)
@@ -1543,8 +1898,9 @@ def render_product(o: dict, photo, idx: int, total: int, cfg: Config, demo=False
     cw = d.textlength(cta, font=fc)
     bx0, by0 = (SLIDE_W - cw - 120) / 2, 1570
     d.rounded_rectangle((bx0, by0, bx0 + cw + 120, by0 + 120), 60, fill=ACCENT)
-    d.text((bx0 + 60, by0 + 26), cta, font=fc, fill=WHITE)
-    _center(d, 1730, "Precio al momento de publicar. Puede cambiar.", get_font(34), MUTED)
+    d.text((bx0 + 60, by0 + 26), cta, font=fc, fill=ON_ACCENT)
+    _center(d, 1722, "Precio al momento de publicar. Puede cambiar.", get_font(32), MUTED)
+    _center(d, 1768, "La compra se realiza en Mercado Libre.", get_font(32), MUTED)
     if demo:
         _demo_mark(d)
     return img
@@ -1555,19 +1911,19 @@ def render_final(cfg: Config, any_affiliate: bool, demo=False):
 
     img = _background()
     d = ImageDraw.Draw(img)
-    _logo(d, (SLIDE_W - 200) / 2, 300, 200)
+    _logo(img, d, (SLIDE_W - 300) / 2, 230, 300)
     _center(d, 600, "¿Te sirvieron?", get_font(110, True), WHITE)
-    _center(d, 760, "Todas las ofertas están", get_font(64), MUTED)
-    _center(d, 840, "en el link de mi bio", get_font(64), MUTED)
+    _center(d, 760, f"Todas las ofertas están en {cfg.site_title}:", get_font(60), MUTED)
+    _center(d, 840, "el link de mi bio", get_font(60), MUTED)
     fc = get_font(66, True)
     cta = "VER TODAS EN MI BIO"
     cw = d.textlength(cta, font=fc)
     bx0 = (SLIDE_W - cw - 140) / 2
     d.rounded_rectangle((bx0, 1000, bx0 + cw + 140, 1140), 70, fill=ACCENT)
-    d.text((bx0 + 70, 1030), cta, font=fc, fill=WHITE)
+    d.text((bx0 + 70, 1030), cta, font=fc, fill=ON_ACCENT)
     _center(d, 1250, "Guardá este carrusel y compartilo", get_font(54, True), WHITE)
     _center(d, 1320, "con quien esté buscando ofertas", get_font(54, True), WHITE)
-    _brand_row(d, 1480, cfg.site_title)
+    _brand_row(img, d, 1470, cfg.site_title)
     if any_affiliate:
         _center(d, 1600, "Contiene enlaces de afiliado", get_font(36), MUTED)
     if demo:
@@ -1586,16 +1942,14 @@ def build_caption(picked: list, cfg: Config, now: dt.datetime, demo=False) -> st
         t = t if len(t) <= 60 else t[:57].rstrip() + "…"
         lines.append(f"{i}. {t} — {int(round(o['discount']))}% OFF")
     lines.append("")
-    lines.append("Todas las ofertas, con su precio actualizado, en el link de mi bio 👆")
+    lines.append(f"Todas las ofertas, con su precio actualizado, en {cfg.site_title}: link en mi bio 👆")
     lines.append("Los precios pueden cambiar: revisalos antes de comprar.")
     if any(o.get("is_affiliate") for o in picked):
         lines.append("Contiene enlaces de afiliado: si comprás desde ahí puedo recibir una comisión, sin costo extra para vos.")
     lines.append("")
     tags = ["#ofertas", "#descuentos", "#mercadolibre", "#argentina"]
-    cat_tags = {"indumentaria": "#moda", "belleza": "#belleza", "hogar": "#hogar", "consumo": "#ahorro",
-                "deportes": "#fitness", "accesorios": "#accesorios", "electronica": "#tecnologia"}
     for o in picked:
-        t = cat_tags.get(o["category"])
+        t = CAT_META.get(o["category"], {}).get("hashtag")
         if t and t not in tags and len(tags) < 6:
             tags.append(t)
     if any(o.get("is_affiliate") for o in picked):
@@ -1683,7 +2037,17 @@ def generate_carousel(paths: Paths, cfg: Config, offers: list, now: dt.datetime,
     seen = load_seen(seen_path)
     candidates = [o for o in offers if o.get("image") and is_new(o, seen, cfg, now.date())]
     candidates.sort(key=lambda o: (not o.get("is_affiliate"), -o["score"]))
-    candidates = select_with_caps(candidates, len(candidates), Config(category_max_share={"electronica": 1 / max(cfg.carousel_size, 1)}))
+    # Variedad: como máximo N productos por categoría (y 1 del grupo tecnológico) en cada carrusel.
+    per_cat, tech, varied = {}, 0, []
+    for o in candidates:
+        c = o.get("category")
+        is_tech = CAT_META.get(c, {}).get("group") == "tecno"
+        if per_cat.get(c, 0) >= cfg.carousel_max_per_category or (is_tech and tech >= 1):
+            continue
+        per_cat[c] = per_cat.get(c, 0) + 1
+        tech += is_tech
+        varied.append(o)
+    candidates = varied
     picked, photos = [], []
     for o in candidates:
         if len(picked) >= cfg.carousel_size:

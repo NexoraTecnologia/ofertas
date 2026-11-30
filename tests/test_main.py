@@ -112,16 +112,16 @@ class TestDescuentos(unittest.TestCase):
 class TestRankingYDeduplicacion(unittest.TestCase):
     def test_prioridad_de_categorias(self):
         res = ready([offer(1, cat="electronica"), offer(2, cat="indumentaria")])
-        self.assertEqual(res[0]["category"], "indumentaria")
+        self.assertEqual(res[0]["category"], "moda")
 
     def test_electronica_excepcional_puede_aparecer(self):
         res = ready([offer(1, price=3000, cat="electronica"), offer(2, price=6900, cat="indumentaria")])
-        self.assertEqual(res[0]["category"], "electronica")
+        self.assertEqual(res[0]["category"], "tecnologia")
 
     def test_prioridad_configurable(self):
         c = cfg(CATEGORY_PRIORITIES="electronica=1,indumentaria=0.1")
         res = ready([offer(1, cat="electronica"), offer(2, cat="indumentaria")], c)
-        self.assertEqual(res[0]["category"], "electronica")
+        self.assertEqual(res[0]["category"], "tecnologia")
 
     def test_ranking_no_solo_descuento(self):
         sin_imagen = offer(1, price=4000, image="", cat="otros")
@@ -153,7 +153,7 @@ class TestRankingYDeduplicacion(unittest.TestCase):
         offers = ready([offer(i, cat="electronica", price=3000 + i) for i in range(10)] + [offer(100 + i) for i in range(10)])
         self.assertEqual(offers, sorted(offers, key=lambda o: -o["score"]))
         sel = m.select_with_caps(offers, 10, cfg())
-        self.assertLessEqual(sum(o["category"] == "electronica" for o in sel), 2)
+        self.assertLessEqual(sum(o["category"] == "tecnologia" for o in sel), 2)
         self.assertEqual(len(sel), 10)
 
 
@@ -262,8 +262,10 @@ def make_photo(o):
 
 
 class TestCarrusel(TempRoot):
+    CATS = ["moda", "belleza", "hogar", "supermercado", "deportes", "mascotas", "juguetes", "calzado", "decoracion", "libreria"]
+
     def offers(self, n):
-        return ready([offer(i) for i in range(1, n + 1)])
+        return ready([offer(i, cat=self.CATS[(i - 1) % len(self.CATS)]) for i in range(1, n + 1)])
 
     def run_carousel(self, offers, c=None, loader=make_photo):
         return m.generate_carousel(self.paths, c or cfg(), offers, NOW, self.paths.seen, photo_loader=loader)
@@ -279,7 +281,7 @@ class TestCarrusel(TempRoot):
             with Image.open(f) as im:
                 self.assertEqual(im.size, (1080, 1920))
         caption = self.paths.caption.read_text(encoding="utf-8")
-        self.assertIn("link de mi bio", caption)
+        self.assertIn("link en mi bio", caption)
         self.assertIn("#ofertas", caption)
         self.assertNotIn("http", caption)
         self.assertLessEqual(caption.count("#"), 8)
@@ -390,14 +392,15 @@ class TestDemoSinInternet(TempRoot):
 class TestConfiguracion(TempRoot):
     def test_valores_por_defecto(self):
         c = m.load_config({})
-        self.assertEqual((c.min_discount, c.max_discount, c.site_title, c.site_url), (30, 85, "Ofertas del Día", ""))
+        self.assertEqual((c.min_discount, c.max_discount, c.site_title, c.site_url), (30, 85, "Zuplia", ""))
         self.assertTrue(c.queries)
         self.assertEqual(c.errors, [])
 
     def test_errores(self):
         self.assertTrue(cfg(MIN_DISCOUNT="abc").errors)
         self.assertTrue(cfg(MIN_DISCOUNT="90", MAX_DISCOUNT="50").errors)
-        self.assertTrue(cfg(QUERIES="mascotas: collares").errors)
+        self.assertTrue(cfg(QUERIES="inexistente: collares").errors)
+        self.assertFalse(cfg(QUERIES="mascotas: collares").errors)
         self.assertTrue(cfg(SITE_URL="http://inseguro.com").errors)
 
     def test_api_activada_sin_credenciales(self):
@@ -407,7 +410,7 @@ class TestConfiguracion(TempRoot):
 
     def test_queries(self):
         q = m.parse_queries("indumentaria: zapatillas, jeans; belleza: perfumes", [])
-        self.assertEqual(q, [("zapatillas", "indumentaria"), ("jeans", "indumentaria"), ("perfumes", "belleza")])
+        self.assertEqual(q, [("zapatillas", "moda"), ("jeans", "moda"), ("perfumes", "belleza")])
 
     def test_modo_real_sin_productos_genera_web_vacia(self):
         with mock.patch.dict(os.environ, {"ML_API_ENABLED": ""}):
@@ -535,7 +538,7 @@ class TestApi(TempRoot):
         res = m.api_offers(cl.cfg, cl)
         self.assertEqual(len(res), 1)
         o = res[0]
-        self.assertEqual((o["price"], o["original_price"], o["category"], o["popularity_rank"]), (6000, 10000, "indumentaria", 1))
+        self.assertEqual((o["price"], o["original_price"], o["category"], o["popularity_rank"]), (6000, 10000, "moda", 1))
         self.assertIsNone(m.validate_offer(o, cl.cfg))
         self.assertEqual(o["discount"], 40.0)
         self.assertIn("Bearer APP_USR-acceso", calls[2][2].get("Authorization", ""))
@@ -556,6 +559,78 @@ class TestApi(TempRoot):
         with mock.patch.object(m.MLClient, "authenticate", side_effect=m.ApiError("HTTP 403", 403)):
             self.assertEqual(m.run_real(self.paths, c, now=NOW), 0)
         self.assertTrue(self.paths.offers_json.exists())
+
+
+class TestZuplia(TempRoot):
+    def test_categorias_configurables(self):
+        self.assertGreaterEqual(len(m.CATEGORIES), 20)
+        for k in ("tecnologia", "celulares", "computacion", "electrodomesticos", "hogar", "decoracion", "moda", "calzado",
+                  "belleza", "perfumes", "deportes", "herramientas", "autos", "bebes", "juguetes", "mascotas",
+                  "supermercado", "libreria", "cotidiano", "otros"):
+            self.assertIn(k, m.CATEGORIES)
+        self.assertEqual(m.canonical_category("Indumentaria"), "moda")
+        self.assertEqual(m.canonical_category("consumo"), "supermercado")
+        self.assertIsNone(m.canonical_category("no-existe"))
+
+    def test_categorias_json_invalido_no_rompe(self):
+        bad = self.root / "categories.json"
+        bad.write_text("{roto", encoding="utf-8")
+        self.assertEqual([c["key"] for c in m.load_categories(bad)], ["otros"])
+
+    def test_tope_grupo_tecnologico(self):
+        offers = ready([offer(i, cat=c, price=3000 + i) for i, c in enumerate(["tecnologia", "celulares", "computacion"] * 4)]
+                       + [offer(100 + i, cat="hogar") for i in range(10)])
+        sel = m.select_with_caps(offers, 10, cfg())
+        tech = [o for o in sel if m.CAT_META[o["category"]].get("group") == "tecno"]
+        self.assertLessEqual(len(tech), 2)
+
+    def test_carrusel_variado(self):
+        offers = ready([offer(i, cat="hogar") for i in range(1, 9)] + [offer(20 + i, cat="belleza") for i in range(3)])
+        self.assertTrue(m.generate_carousel(self.paths, cfg(), offers, NOW, self.paths.seen, photo_loader=make_photo))
+        picked = json.loads(self.paths.carousel_status.read_text(encoding="utf-8"))["offers"]
+        cats = [o["category"] for o in offers if o["id"] in picked]
+        self.assertLessEqual(cats.count("hogar"), 2)
+
+    def test_tarjeta_vendedor_y_vendidos(self):
+        c = cfg()
+        res = ready([offer(1, seller="Tienda Ejemplo", sold=12000), offer(2)], c)
+        m.write_web(self.paths, res, c, NOW, "real")
+        text = self.paths.index_html.read_text(encoding="utf-8")
+        self.assertIn("Vendido por <b>Tienda Ejemplo</b>", text)
+        self.assertIn("+12 mil vendidos · según Mercado Libre", text)
+        self.assertIn("Comprás en <b>Mercado Libre</b>", text)  # sin vendedor conocido no se inventa
+        data = json.loads(self.paths.offers_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["offers"][0]["store"], "Mercado Libre")
+
+    def test_portada_secciones_y_filtros(self):
+        c = cfg()
+        cats = ["moda", "belleza", "hogar", "supermercado", "mascotas", "juguetes"]
+        res = ready([offer(i, cat=cats[i % 6], sold=(1000 * i if i % 2 else None)) for i in range(12)], c)
+        m.write_web(self.paths, res, c, NOW, "real")
+        t = self.paths.index_html.read_text(encoding="utf-8")
+        for s in ('id="q"', 'id="f-cat"', 'id="f-min"', 'id="f-max"', 'id="f-sort"', "Ofertas destacadas",
+                  "Mejores oportunidades", "Mayores descuentos verificados", "Selecciones por categoría",
+                  "Explorar todas las ofertas", "Populares", "#09090D", "#B7FF3C", "#8057FF"):
+            self.assertIn(s, t)
+        self.assertEqual(t.count('data-cat="'), 12)  # la grilla de explorar tiene todas, sin duplicados
+
+    def test_populares_solo_con_datos(self):
+        c = cfg()
+        m.write_web(self.paths, ready([offer(i) for i in range(8)], c), c, NOW, "real")
+        self.assertNotIn("Populares", self.paths.index_html.read_text(encoding="utf-8"))
+
+    def test_aviso_afiliado_todos(self):
+        c = cfg()
+        res = ready([offer(1), offer(2)], c, {"MLA1000001": "https://meli.la/a", "MLA1000002": "https://meli.la/b"})
+        m.write_web(self.paths, res, c, NOW, "real")
+        t = self.paths.index_html.read_text(encoding="utf-8")
+        self.assertIn("Los enlaces de esta página son enlaces de afiliado", t)
+        self.assertNotIn("Algunos enlaces", t)
+
+    def test_format_sold(self):
+        self.assertEqual(m.format_sold(250000), "+250 mil vendidos")
+        self.assertEqual(m.format_sold(1000), "+1000 vendidos")
+        self.assertEqual(m.format_sold(None), "")
 
 
 if __name__ == "__main__":
