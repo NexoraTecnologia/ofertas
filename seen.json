@@ -1,7 +1,23 @@
 {
   "version": 1,
-  "updated_at": "2026-11-30T18:39:21-03:00",
+  "updated_at": "2026-12-02T09:46:34-03:00",
   "entries": {
+    "MLA1459248589": {
+      "id": "MLA1459248589",
+      "first_used": "2026-12-02",
+      "appearances": [
+        {
+          "date": "2026-12-02",
+          "discount": 55.0,
+          "price": 121815.0
+        }
+      ],
+      "title": "Eau de Parfum Rabanne Fame Intense para Mujer 50 mL",
+      "last_used": "2026-12-02",
+      "discount": 55.0,
+      "price": 121815.0,
+      "url": "https://meli.la/1ViW8A5"
+    },
     "MLA1480654915": {
       "id": "MLA1480654915",
       "first_used": "2026-11-30",
@@ -33,6 +49,22 @@
       "discount": 61.6,
       "price": 30455.0,
       "url": "https://meli.la/2FEDsLa"
+    },
+    "MLA1833894127": {
+      "id": "MLA1833894127",
+      "first_used": "2026-12-02",
+      "appearances": [
+        {
+          "date": "2026-12-02",
+          "discount": 57.1,
+          "price": 26329.0
+        }
+      ],
+      "title": "Brillo Labial Misslyn Voluminizador Brillante 05 You Gloss This",
+      "last_used": "2026-12-02",
+      "discount": 57.1,
+      "price": 26329.0,
+      "url": "https://meli.la/2kJVjJm"
     },
     "MLA1935970579": {
       "id": "MLA1935970579",
@@ -66,6 +98,38 @@
       "price": 29080.0,
       "url": "https://meli.la/2QxyS9q"
     },
+    "MLA2163507442": {
+      "id": "MLA2163507442",
+      "first_used": "2026-12-02",
+      "appearances": [
+        {
+          "date": "2026-12-02",
+          "discount": 55.0,
+          "price": 94252.0
+        }
+      ],
+      "title": "Rabanne Olympea Parfum 30ml Premium Volumen De La Unidad 30 Ml",
+      "last_used": "2026-12-02",
+      "discount": 55.0,
+      "price": 94252.0,
+      "url": "https://meli.la/1DZ1uJS"
+    },
+    "MLA2310216651": {
+      "id": "MLA2310216651",
+      "first_used": "2026-12-02",
+      "appearances": [
+        {
+          "date": "2026-12-02",
+          "discount": 54.4,
+          "price": 45453.0
+        }
+      ],
+      "title": "Masajeador Facial Antiarrugas Limpieza Microcorriente Cuello Blanco",
+      "last_used": "2026-12-02",
+      "discount": 54.4,
+      "price": 45453.0,
+      "url": "https://meli.la/17eAJus"
+    },
     "MLA2539364118": {
       "id": "MLA2539364118",
       "first_used": "2026-11-30",
@@ -81,6 +145,22 @@
       "discount": 70.0,
       "price": 28999.0,
       "url": "https://meli.la/1DYnSkt"
+    },
+    "MLA2769445352": {
+      "id": "MLA2769445352",
+      "first_used": "2026-12-02",
+      "appearances": [
+        {
+          "date": "2026-12-02",
+          "discount": 55.0,
+          "price": 15749.0
+        }
+      ],
+      "title": "Cepillo Alisador Inalámbrico Portátil Recargable USB Mini Alisador de Viaje 3 Temperaturas",
+      "last_used": "2026-12-02",
+      "discount": 55.0,
+      "price": 15749.0,
+      "url": "https://meli.la/2ZoB6PA"
     },
     "MLA3491770032": {
       "id": "MLA3491770032",
