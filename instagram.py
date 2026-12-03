@@ -125,9 +125,8 @@ class IgClient:
     def user_id(self) -> str:
         return self.uid or str(self.me()["user_id"])
 
-    def recent_captions(self, uid: str, n=5) -> list[str]:
-        data = self._call("GET", f"{uid}/media", {"fields": "caption,timestamp", "limit": n}).get("data", [])
-        return [m.get("caption") or "" for m in data]
+    def recent_media(self, uid: str, n=5) -> list[dict]:
+        return self._call("GET", f"{uid}/media", {"fields": "caption,timestamp", "limit": n}).get("data", [])
 
     def wait_ready(self, cid: str, tries=20, pause=5.0, sleep=time.sleep):
         for _ in range(tries):
@@ -177,7 +176,17 @@ def wait_public(urls: list[str], tries=30, pause=20.0, opener=None, sleep=time.s
     raise IgError(f"las imágenes no están publicadas en la web todavía ({len(pending)} faltan)")
 
 
-def publish(root: Path, day: dt.date, env=None, client=None, opener=None, sleep=time.sleep) -> str:
+def _day_ar(ts: str) -> dt.date | None:
+    """'2026-12-03T15:10:00+0000' -> fecha en Argentina (UTC-3)."""
+    try:
+        t = dt.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S%z")
+    except (TypeError, ValueError):
+        return None
+    return (t.astimezone(dt.timezone.utc) - dt.timedelta(hours=3)).date()
+
+
+def publish(root: Path, day: dt.date, env=None, client=None, opener=None, sleep=time.sleep,
+            today: dt.date | None = None) -> str:
     env = os.environ if env is None else env
     folder = ig_dir(root, day)
     jpgs = sorted(folder.glob("*.jpg"))
@@ -205,11 +214,19 @@ def publish(root: Path, day: dt.date, env=None, client=None, opener=None, sleep=
         return "dry-run"
     client = client or IgClient(env.get("IG_ACCESS_TOKEN", ""), env.get("IG_API_VERSION", ""), user_id=env.get("IG_USER_ID", ""))
     uid = (env.get("IG_USER_ID") or "").strip() or client.user_id()
+    recent = client.recent_media(uid)
     # El tema se repite día por medio: se compara el texto completo (la lista de productos cambia cada día).
     norm = lambda t: " ".join(t.split())
-    if any(norm(c) == norm(caption) for c in client.recent_captions(uid)):
+    if any(norm(m.get("caption") or "") == norm(caption) for m in recent):
         log.info("Instagram: este carrusel ya estaba publicado; no se repite.")
         return "already"
+    # Un carrusel de Zuplia por día: si hoy ya se publicó uno (por ejemplo, a mano), el automático espera a mañana.
+    today = today or today_ar()
+    forced = (env.get("IG_FORCE") or "").strip().lower() == "true"
+    if not forced and any(_day_ar(m.get("timestamp")) == today and "Zuplia" in (m.get("caption") or "")
+                          for m in recent):
+        log.info("Instagram: hoy ya se publicó un carrusel de Zuplia; este queda para otro día.")
+        return "today-done"
     wait_public(urls, opener=opener, sleep=sleep)
     media_id = client.publish_carousel(uid, urls, caption, sleep=sleep)
     log.info("Instagram: carrusel publicado (id %s).", media_id)

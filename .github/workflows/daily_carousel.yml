@@ -9,6 +9,11 @@ on:
     - cron: "37 16 * * *"
     - cron: "37 18 * * *"
   workflow_dispatch:
+    inputs:
+      fecha:
+        description: "Solo publicar en Instagram un carrusel ya armado (AAAA-MM-DD). Vacío = carrusel de hoy."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -24,13 +29,23 @@ jobs:
     timeout-minutes: 5
     outputs:
       hecho: ${{ steps.check.outputs.hecho }}
+      fecha: ${{ steps.check.outputs.fecha }}
     steps:
       - uses: actions/checkout@v7
       - name: ¿Ya se hizo el carrusel de hoy?
         id: check
         run: |
           DAY=$(TZ=America/Argentina/Buenos_Aires date '+%Y-%m-%d')
-          if [ "${{ github.event_name }}" = "schedule" ] && [ -d "docs/ig/$DAY" ]; then
+          FECHA="${{ inputs.fecha }}"
+          if [ -n "$FECHA" ]; then
+            if ! echo "$FECHA" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || [ ! -d "docs/ig/$FECHA" ]; then
+              echo "::error::No hay carrusel armado para '$FECHA' en docs/ig/ (se guardan los últimos 3 días)."
+              exit 1
+            fi
+            echo "Solo se publica en Instagram el carrusel del $FECHA (no se arma uno nuevo)."
+            echo "hecho=true" >> "$GITHUB_OUTPUT"
+            echo "fecha=$FECHA" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "schedule" ] && [ -d "docs/ig/$DAY" ]; then
             echo "El carrusel de $DAY ya está hecho: este intento de respaldo no hace nada."
             echo "hecho=true" >> "$GITHUB_OUTPUT"
           else
@@ -162,8 +177,8 @@ jobs:
           exit 1
 
   publicar:
-    needs: carrusel
-    if: needs.carrusel.outputs.changed == 'true'
+    needs: [revisar, carrusel]
+    if: always() && (needs.carrusel.outputs.changed == 'true' || needs.revisar.outputs.fecha != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -181,21 +196,25 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
       - uses: actions/configure-pages@v6
+        if: needs.revisar.outputs.fecha == ''
       - uses: actions/upload-pages-artifact@v5
+        if: needs.revisar.outputs.fecha == ''
         with:
           path: docs
       - id: deploy
+        if: needs.revisar.outputs.fecha == ''
         uses: actions/deploy-pages@v5
 
       - name: Publicar en Instagram
-        if: needs.carrusel.outputs.generated == 'true' && needs.carrusel.outputs.day != ''
+        if: needs.revisar.outputs.fecha != '' || (needs.carrusel.outputs.generated == 'true' && needs.carrusel.outputs.day != '')
         env:
+          IG_FORCE: ${{ needs.revisar.outputs.fecha != '' }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
           IG_USER_ID: ${{ vars.IG_USER_ID }}
           IG_AUTOPUBLISH: ${{ vars.IG_AUTOPUBLISH }}
           IG_API_VERSION: ${{ vars.IG_API_VERSION }}
           SITE_URL: ${{ vars.SITE_URL }}
-        run: python3 instagram.py publish --date "${{ needs.carrusel.outputs.day }}"
+        run: python3 instagram.py publish --date "${{ needs.revisar.outputs.fecha || needs.carrusel.outputs.day }}"
 
       - name: Renovar token de Instagram (vence a los 60 días)
         if: always() && vars.IG_AUTOPUBLISH == 'true'

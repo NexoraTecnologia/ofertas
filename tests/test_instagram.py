@@ -31,8 +31,9 @@ class FakeClient:
     def me(self):
         return {"user_id": "17841", "username": "zuplia.ofertas"}
 
-    def recent_captions(self, uid, n=5):
-        return self.recent
+    def recent_media(self, uid, n=5):
+        return [m if isinstance(m, dict) else {"caption": m, "timestamp": "2026-11-20T15:00:00+0000"}
+                for m in self.recent]
 
     def publish_carousel(self, uid, urls, caption, sleep=None):
         self.published = (uid, urls, caption)
@@ -121,6 +122,26 @@ class TestInstagram(unittest.TestCase):
         r = ig.publish(self.root, DAY, env={"IG_AUTOPUBLISH": "true"}, client=c, opener=ok_opener,
                        sleep=lambda s: None)
         self.assertEqual(r, "999")
+
+    def test_un_carrusel_por_dia(self):
+        self.staged()
+        hoy = {"caption": "Top 5 ... en Zuplia: link en mi bio", "timestamp": "2026-12-03T14:00:00+0000"}
+        env = {"IG_AUTOPUBLISH": "true"}
+        c = FakeClient(recent=[hoy])
+        r = ig.publish(self.root, DAY, env=env, client=c, opener=ok_opener, sleep=lambda s: None,
+                       today=dt.date(2026, 12, 3))
+        self.assertEqual(r, "today-done")
+        self.assertIsNone(c.published)
+        # Publicación manual forzada (botón de GitHub con fecha): sí publica
+        r = ig.publish(self.root, DAY, env={**env, "IG_FORCE": "true"}, client=c, opener=ok_opener,
+                       sleep=lambda s: None, today=dt.date(2026, 12, 3))
+        self.assertEqual(r, "999")
+        # Un post propio sin "Zuplia" en el texto no bloquea el carrusel
+        c = FakeClient(recent=[{"caption": "Foto de mi perro", "timestamp": "2026-12-03T14:00:00+0000"}])
+        self.assertEqual(ig.publish(self.root, DAY, env=env, client=c, opener=ok_opener, sleep=lambda s: None,
+                                    today=dt.date(2026, 12, 3)), "999")
+        # Medianoche: 02:00 UTC del 4/12 es todavía 3/12 en Argentina
+        self.assertEqual(ig._day_ar("2026-12-04T02:00:00+0000"), dt.date(2026, 12, 3))
 
     def test_espera_a_que_la_web_sirva_las_imagenes(self):
         calls = {"n": 0}
