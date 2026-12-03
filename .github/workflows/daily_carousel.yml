@@ -2,9 +2,12 @@ name: Carrusel diario (TikTok + Instagram)
 
 on:
   schedule:
-    # 12:00 en Argentina (UTC-3, sin horario de verano) = 15:00 UTC. GitHub suele demorar 5-30 min,
-    # así que Instagram se publica cerca del mediodía.
-    - cron: "0 15 * * *"
+    # 12:07 en Argentina (UTC-3) = 15:07 UTC. GitHub a veces demora o saltea las ejecuciones programadas
+    # (sobre todo en la hora en punto), así que hay dos intentos de respaldo. Si el carrusel del día ya
+    # se hizo, los respaldos no hacen nada.
+    - cron: "7 15 * * *"
+    - cron: "37 16 * * *"
+    - cron: "37 18 * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +19,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hecho: ${{ steps.check.outputs.hecho }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: ¿Ya se hizo el carrusel de hoy?
+        id: check
+        run: |
+          DAY=$(TZ=America/Argentina/Buenos_Aires date '+%Y-%m-%d')
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -d "docs/ig/$DAY" ]; then
+            echo "El carrusel de $DAY ya está hecho: este intento de respaldo no hace nada."
+            echo "hecho=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hecho=false" >> "$GITHUB_OUTPUT"
+          fi
+
   carrusel:
+    needs: revisar
+    if: needs.revisar.outputs.hecho != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
