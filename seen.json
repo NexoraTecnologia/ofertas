@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-02T09:46:34-03:00",
+  "updated_at": "2026-12-04T05:45:04-03:00",
   "entries": {
     "MLA1459248589": {
       "id": "MLA1459248589",
@@ -17,6 +17,22 @@
       "discount": 55.0,
       "price": 121815.0,
       "url": "https://meli.la/1ViW8A5"
+    },
+    "MLA1475675099": {
+      "id": "MLA1475675099",
+      "first_used": "2026-12-04",
+      "appearances": [
+        {
+          "date": "2026-12-04",
+          "discount": 55.0,
+          "price": 148792.0
+        }
+      ],
+      "title": "Perfume Mujer Carolina Herrera Very Good Girl Elixir 50ml",
+      "last_used": "2026-12-04",
+      "discount": 55.0,
+      "price": 148792.0,
+      "url": "https://meli.la/1Rsfw8X"
     },
     "MLA1480654915": {
       "id": "MLA1480654915",
@@ -98,6 +114,22 @@
       "price": 29080.0,
       "url": "https://meli.la/2QxyS9q"
     },
+    "MLA2052233249": {
+      "id": "MLA2052233249",
+      "first_used": "2026-12-04",
+      "appearances": [
+        {
+          "date": "2026-12-04",
+          "discount": 52.8,
+          "price": 35400.0
+        }
+      ],
+      "title": "Buclera Rizador De Pelo Novohome 3 Barriles 25 Mm 130w Triple Ondas Rosa",
+      "last_used": "2026-12-04",
+      "discount": 52.8,
+      "price": 35400.0,
+      "url": "https://meli.la/1ynUchB"
+    },
     "MLA2163507442": {
       "id": "MLA2163507442",
       "first_used": "2026-12-02",
@@ -113,6 +145,38 @@
       "discount": 55.0,
       "price": 94252.0,
       "url": "https://meli.la/1DZ1uJS"
+    },
+    "MLA2168971509": {
+      "id": "MLA2168971509",
+      "first_used": "2026-12-04",
+      "appearances": [
+        {
+          "date": "2026-12-04",
+          "discount": 59.0,
+          "price": 159332.0
+        }
+      ],
+      "title": "GA.MA Italy LICIA-KY Depiladora Ipl Laser Gama 300 Mil Flash Permanente",
+      "last_used": "2026-12-04",
+      "discount": 59.0,
+      "price": 159332.0,
+      "url": "https://meli.la/2FWy9wh"
+    },
+    "MLA2250367304": {
+      "id": "MLA2250367304",
+      "first_used": "2026-12-04",
+      "appearances": [
+        {
+          "date": "2026-12-04",
+          "discount": 52.6,
+          "price": 86827.0
+        }
+      ],
+      "title": "Lizze Mini Planchita Para Cabello Ideal Flequillera Portátil Plateado",
+      "last_used": "2026-12-04",
+      "discount": 52.6,
+      "price": 86827.0,
+      "url": "https://meli.la/2jnL6Cb"
     },
     "MLA2310216651": {
       "id": "MLA2310216651",
@@ -241,6 +305,22 @@
       "discount": 70.0,
       "price": 23999.0,
       "url": "https://meli.la/1PiZfq2"
+    },
+    "MLA4228297420": {
+      "id": "MLA4228297420",
+      "first_used": "2026-12-04",
+      "appearances": [
+        {
+          "date": "2026-12-04",
+          "discount": 53.2,
+          "price": 138036.0
+        }
+      ],
+      "title": "212 Vip Rosé 80 Ml Carolina Herrera",
+      "last_used": "2026-12-04",
+      "discount": 53.2,
+      "price": 138036.0,
+      "url": "https://meli.la/1rjSEon"
     }
   }
 }
