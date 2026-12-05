@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-04T05:45:04-03:00",
+  "updated_at": "2026-12-05T19:15:57-03:00",
   "entries": {
     "MLA1459248589": {
       "id": "MLA1459248589",
@@ -17,6 +17,22 @@
       "discount": 55.0,
       "price": 121815.0,
       "url": "https://meli.la/1ViW8A5"
+    },
+    "MLA1474339419": {
+      "id": "MLA1474339419",
+      "first_used": "2026-12-05",
+      "appearances": [
+        {
+          "date": "2026-12-05",
+          "discount": 70.4,
+          "price": 40000.0
+        }
+      ],
+      "title": "Máquina Trimmer Patillera Con Visor Kemei 2293 Profesional Negro",
+      "last_used": "2026-12-05",
+      "discount": 70.4,
+      "price": 40000.0,
+      "url": "https://meli.la/1Z5apGz"
     },
     "MLA1475675099": {
       "id": "MLA1475675099",
@@ -49,6 +65,22 @@
       "discount": 74.7,
       "price": 18997.0,
       "url": "https://meli.la/2XwS2cr"
+    },
+    "MLA1618784051": {
+      "id": "MLA1618784051",
+      "first_used": "2026-12-05",
+      "appearances": [
+        {
+          "date": "2026-12-05",
+          "discount": 60.0,
+          "price": 89760.0
+        }
+      ],
+      "title": "Perfume Para Hombre Bottled Beyond 50ml Hugo Boss",
+      "last_used": "2026-12-05",
+      "discount": 60.0,
+      "price": 89760.0,
+      "url": "https://meli.la/1hPeoaY"
     },
     "MLA1822260175": {
       "id": "MLA1822260175",
@@ -194,6 +226,22 @@
       "price": 45453.0,
       "url": "https://meli.la/17eAJus"
     },
+    "MLA2476983016": {
+      "id": "MLA2476983016",
+      "first_used": "2026-12-05",
+      "appearances": [
+        {
+          "date": "2026-12-05",
+          "discount": 54.1,
+          "price": 58892.0
+        }
+      ],
+      "title": "Nautica Voyage Edt 200 Ml",
+      "last_used": "2026-12-05",
+      "discount": 54.1,
+      "price": 58892.0,
+      "url": "https://meli.la/2FXzR2j"
+    },
     "MLA2539364118": {
       "id": "MLA2539364118",
       "first_used": "2026-11-30",
@@ -225,6 +273,22 @@
       "discount": 55.0,
       "price": 15749.0,
       "url": "https://meli.la/2ZoB6PA"
+    },
+    "MLA3196139468": {
+      "id": "MLA3196139468",
+      "first_used": "2026-12-05",
+      "appearances": [
+        {
+          "date": "2026-12-05",
+          "discount": 60.0,
+          "price": 159831.0
+        }
+      ],
+      "title": "Perfume Hombre Bottled Striking Lavender 200ml Hugo Boss",
+      "last_used": "2026-12-05",
+      "discount": 60.0,
+      "price": 159831.0,
+      "url": "https://meli.la/33PTDJh"
     },
     "MLA3491770032": {
       "id": "MLA3491770032",
@@ -289,6 +353,22 @@
       "discount": 64.3,
       "price": 35694.0,
       "url": "https://meli.la/2zXQHSJ"
+    },
+    "MLA4074504740": {
+      "id": "MLA4074504740",
+      "first_used": "2026-12-05",
+      "appearances": [
+        {
+          "date": "2026-12-05",
+          "discount": 51.2,
+          "price": 27742.0
+        }
+      ],
+      "title": "Afeitadora Corporal Cuchillas De Cerámica 100% Sumergible Negro",
+      "last_used": "2026-12-05",
+      "discount": 51.2,
+      "price": 27742.0,
+      "url": "https://meli.la/2aMQdsW"
     },
     "MLA4168918390": {
       "id": "MLA4168918390",
