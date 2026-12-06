@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-05T19:15:57-03:00",
+  "updated_at": "2026-12-06T19:20:58-03:00",
   "entries": {
     "MLA1459248589": {
       "id": "MLA1459248589",
@@ -49,6 +49,38 @@
       "discount": 55.0,
       "price": 148792.0,
       "url": "https://meli.la/1Rsfw8X"
+    },
+    "MLA1476460001": {
+      "id": "MLA1476460001",
+      "first_used": "2026-12-06",
+      "appearances": [
+        {
+          "date": "2026-12-06",
+          "discount": 40.0,
+          "price": 38160.0
+        }
+      ],
+      "title": "Perfume Meu Primeiro Humor Femenino Edt 75 Ml Natura Original",
+      "last_used": "2026-12-06",
+      "discount": 40.0,
+      "price": 38160.0,
+      "url": "https://meli.la/1kFX7Ph"
+    },
+    "MLA1476602653": {
+      "id": "MLA1476602653",
+      "first_used": "2026-12-06",
+      "appearances": [
+        {
+          "date": "2026-12-06",
+          "discount": 40.0,
+          "price": 38160.0
+        }
+      ],
+      "title": "Perfume Natura Humor e Paz Eau de Toilette 75 mL",
+      "last_used": "2026-12-06",
+      "discount": 40.0,
+      "price": 38160.0,
+      "url": "https://meli.la/1WPBJBy"
     },
     "MLA1480654915": {
       "id": "MLA1480654915",
@@ -129,6 +161,22 @@
       "discount": 72.0,
       "price": 20719.0,
       "url": "https://meli.la/2J99V62"
+    },
+    "MLA1948460884": {
+      "id": "MLA1948460884",
+      "first_used": "2026-12-06",
+      "appearances": [
+        {
+          "date": "2026-12-06",
+          "discount": 50.0,
+          "price": 59990.0
+        }
+      ],
+      "title": "Babyliss Cepillo Eléctrico Brush 64mm",
+      "last_used": "2026-12-06",
+      "discount": 50.0,
+      "price": 59990.0,
+      "url": "https://meli.la/14pF7Hj"
     },
     "MLA1951575817": {
       "id": "MLA1951575817",
@@ -274,6 +322,22 @@
       "price": 15749.0,
       "url": "https://meli.la/2ZoB6PA"
     },
+    "MLA2858632210": {
+      "id": "MLA2858632210",
+      "first_used": "2026-12-06",
+      "appearances": [
+        {
+          "date": "2026-12-06",
+          "discount": 48.3,
+          "price": 36463.0
+        }
+      ],
+      "title": "Multistick Misslyn 3 En 1 Ojos Labios Mejillas 10 My Glamourous Girl",
+      "last_used": "2026-12-06",
+      "discount": 48.3,
+      "price": 36463.0,
+      "url": "https://meli.la/1k1nzmw"
+    },
     "MLA3196139468": {
       "id": "MLA3196139468",
       "first_used": "2026-12-05",
@@ -305,6 +369,22 @@
       "discount": 65.9,
       "price": 21975.0,
       "url": "https://meli.la/2hGXhbS"
+    },
+    "MLA3519735562": {
+      "id": "MLA3519735562",
+      "first_used": "2026-12-06",
+      "appearances": [
+        {
+          "date": "2026-12-06",
+          "discount": 50.0,
+          "price": 29731.0
+        }
+      ],
+      "title": "Misslyn Rímel A Prueba de Agua Sin Grumos Volumen y Alargamiento Burgundy",
+      "last_used": "2026-12-06",
+      "discount": 50.0,
+      "price": 29731.0,
+      "url": "https://meli.la/15JCHRd"
     },
     "MLA3597182208": {
       "id": "MLA3597182208",
